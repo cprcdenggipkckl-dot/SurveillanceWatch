@@ -18,7 +18,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 st.set_page_config(
-    page_title="Dashboard T-DPB, PKC // Executive Surveillance Intelligence",
+    page_title="SurveillanceWatch // Executive Surveillance Intelligence",
     page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -2473,7 +2473,7 @@ def render_front_risk_radar_html(df_cases, df_outbreaks, report_date):
         '<div class="risk-radar-strip">'
         '<div class="risk-radar-header">'
         '<div class="risk-radar-title-group">'
-        '<span class="risk-radar-eyebrow">LIVE TRIAGE T-DPB</span>'
+        '<span class="risk-radar-eyebrow">LIVE TRIAGE • SURVEILLANCEWATCH</span>'
         '<span class="risk-radar-title">Radar Risiko Wabak, Institusi & Kes Keutamaan CDC</span>'
         '<span class="risk-radar-sub">(Arah kursor untuk audit skor • Klik kad untuk buka lokaliti/premis)</span>'
         "</div>"
@@ -2687,7 +2687,7 @@ def render_survelan_wabak_png(df_akt, df_tmt, df_blm, report_date):
     y = pad
     x0, x_end = pad, pad + total_w
     draw.rectangle([x0, y, x_end, y + h_title], fill="#e0f2fe", outline=b_col, width=lw)
-    draw_c((x0, y, x_end, y + h_title), [f"DASHBOARD T-DPB, PK CHERAS — STATUS WABAK ({fmt_date_short(report_date)})"], f_title, "#0f172a")
+    draw_c((x0, y, x_end, y + h_title), [f"SURVEILLANCEWATCH PK CHERAS — STATUS WABAK ({fmt_date_short(report_date)})"], f_title, "#0f172a")
     y += h_title + h_gap
 
     for idx_s, (s_title, s_bg, cell_tint, df_s) in enumerate(secs):
@@ -3437,11 +3437,11 @@ def render_ai_qa_visuals_and_response(question, analytics, anchor_date, embedded
             st.caption(f"⚙️ Ulasan Tambahan AI: **{lbl_ai} (100% Grounded pada DATA_SAHIH)**")
             st.markdown(txt_ai)
         elif err_c == 429:
-            st.warning("⚠️ Kuota percuma harian Gemini dicapai sementara waktu. Jadual & graf di atas dijana 100% secara deterministik oleh Enjin Statistik T-DPB.")
+            st.warning("⚠️ Kuota percuma harian Gemini dicapai sementara waktu. Jadual & graf di atas dijana 100% secara deterministik oleh Enjin Statistik SurveillanceWatch.")
         else:
-            st.caption("⚙️ Sumber Analisis: **Enjin Statistik Deterministik T-DPB (100% Data-Driven, Sifar Halusinasi)**")
+            st.caption("⚙️ Sumber Analisis: **Enjin Statistik Deterministik SurveillanceWatch (100% Data-Driven, Sifar Halusinasi)**")
     else:
-        st.caption("⚙️ Sumber Analisis: **Enjin Statistik Deterministik T-DPB (100% Data-Driven, Sifar Halusinasi)**")
+        st.caption("⚙️ Sumber Analisis: **Enjin Statistik Deterministik SurveillanceWatch (100% Data-Driven, Sifar Halusinasi)**")
 
 
         # =========================================================
@@ -3507,8 +3507,8 @@ if not base_names:
         f"""
         <div class="lg-landing-stage">
             <div class="lg-eyebrow"><span class="lg-live-dot"></span> PEJABAT KESIHATAN CHERAS • UNIT SURVELAN & CDC • {fmt_date_short(today_my)}</div>
-            <h1 class="lg-hero-title">🛡️ Dashboard T-DPB, PKC (Executive Intelligence)</h1>
-            <p class="lg-hero-sub">Transformasi Data Penyakit Berjangkit: Pemantauan Harian e-Notifikasi & Pangkalan Data In-House CDC/Survelan, SLA 72 Jam, Wabak Institusi & POA 2026.</p>
+            <h1 class="lg-hero-title">🛡️ SurveillanceWatch Executive Intelligence</h1>
+            <p class="lg-hero-sub">Platform Pemantauan Harian e-Notifikasi & Pangkalan Data In-House CDC/Survelan, SLA 72 Jam, Wabak Institusi & POA 2026.</p>
             <div class="lg-pill-row">
                 <span class="lg-feature-pill">📥 Gabungan Automatik Fail ENOTIS + Buku Kerja In-House CDC/Survelan</span>
                 <span class="lg-feature-pill">🔴 Amaran Hari Tindakan >72 Jam & Senarai Nama Kes Boleh Klik/Skrol</span>
@@ -3523,11 +3523,12 @@ else:
         f"""
         <div class="lg-banner">
             <div class="lg-eyebrow"><span class="lg-live-dot"></span> PANGKALAN DATA SEJARAH AKTIF • {", ".join(html.escape(n) for n in base_names)}</div>
-            <h1 class="lg-hero-title">🛡️ Dashboard T-DPB, PKC (Executive Intelligence)</h1>
+            <h1 class="lg-hero-title">🛡️ SurveillanceWatch Executive Intelligence</h1>
             <p class="lg-hero-sub">Seret & lepas fail harian ENOTIS dan buku kerja tempatan CDC & Survelan di bawah untuk penyatuan langsung.</p>
         </div>
         """,
         unsafe_allow_html=True,
+    )
     )
 
 uploaded_files = st.file_uploader(
@@ -3850,7 +3851,7 @@ if uploaded_files or base_enotis or base_local:
                 st.download_button(
                     label="📸 Muat Turun PNG Status Wabak (WhatsApp)",
                     data=sw_png_bytes,
-                    file_name=f"Status_Wabak_TDPB_PKC_{active_rep_ts.strftime('%d-%m-%Y')}.png",
+                    file_name=f"SurveillanceWatch_Status_Wabak_PKC_{active_rep_ts.strftime('%d-%m-%Y')}.png",
                     mime="image/png",
                     use_container_width=True,
                 )
