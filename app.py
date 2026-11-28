@@ -3529,7 +3529,6 @@ else:
         """,
         unsafe_allow_html=True,
     )
-    )
 
 uploaded_files = st.file_uploader(
     "Seret & Lepas (Drag & Drop) Kedua-dua Fail: (1) ENOTIS (.xls/.xlsx/.csv) DAN (2) Data Local CDC & Survelan (.xlsx)",
