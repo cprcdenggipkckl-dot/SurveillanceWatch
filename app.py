@@ -1,0 +1,4800 @@
+import html
+import io
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+from datetime import datetime
+import matplotlib
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from PIL import Image, ImageDraw, ImageFont
+import plotly.colors
+import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
+import streamlit.components.v1 as components
+
+st.set_page_config(
+    page_title="Dashboard T-DPB, PKC // Executive Surveillance Intelligence",
+    page_icon="🛡️",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
+
+MS_PER_DAY = 24 * 60 * 60 * 1000
+
+# =========================================================
+# LIQUID-GLASS UI/UX, AURORA AMBIENT MOTION & TOOLTIP SYSTEM
+# =========================================================
+st.markdown(
+    """
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+
+    :root {
+        --glass-bg: rgba(255, 255, 255, 0.68);
+        --glass-bg-strong: rgba(255, 255, 255, 0.86);
+        --glass-border: rgba(255, 255, 255, 0.88);
+        --glass-shadow: 0 10px 34px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+        --glass-shadow-hover: 0 16px 42px rgba(14, 165, 233, 0.16), inset 0 1px 0 rgba(255, 255, 255, 1);
+        --text-primary: #0f172a;
+        --text-muted: #475569;
+    }
+
+    #MainMenu,
+    footer,
+    .stDeployButton,
+    .stAppDeployButton,
+    [data-testid="stToolbar"],
+    [data-testid="stAppToolbar"],
+    [data-testid="stHeaderActionElements"],
+    [data-testid="stDecoration"],
+    [data-testid="stStatusWidget"],
+    section[data-testid="stSidebar"],
+    [data-testid="stSidebarCollapsedControl"],
+    [data-testid="stExpandSidebarButton"],
+    [data-testid="stSidebarCollapseButton"] {
+        display: none !important;
+        visibility: hidden !important;
+    }
+    header[data-testid="stHeader"] {
+        display: none !important;
+    }
+
+    [data-testid="stElementContainer"]:has(iframe[height="0"]),
+    .element-container:has(iframe[height="0"]) {
+        position: absolute !important;
+        width: 0 !important;
+        height: 0 !important;
+        overflow: hidden !important;
+        pointer-events: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    html, body, [class*="css"] {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        color: var(--text-primary);
+    }
+    h1, h2, h3, h4 {
+        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif !important;
+        letter-spacing: -0.02em;
+    }
+
+    @keyframes auroraDrift {
+        0% { background-position: 0% 50%; }
+        50% { background-position: 100% 50%; }
+        100% { background-position: 0% 50%; }
+    }
+    @keyframes floatSlow {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-5px); }
+    }
+    @keyframes pulseGlow {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45); }
+        50% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+    }
+    @keyframes riskSheenSweep {
+        0% { transform: translateX(-140%) skewX(-22deg); }
+        42%, 100% { transform: translateX(320%) skewX(-22deg); }
+    }
+    @keyframes critHaloPulse {
+        0%, 100% { box-shadow: 0 6px 18px rgba(220, 38, 38, 0.16), 0 0 0 0 rgba(239, 68, 68, 0.35); }
+        50% { box-shadow: 0 8px 24px rgba(220, 38, 38, 0.28), 0 0 0 5px rgba(239, 68, 68, 0); }
+    }
+
+    .stApp {
+        background:
+            radial-gradient(circle at 12% 14%, rgba(56, 189, 248, 0.16), transparent 38%),
+            radial-gradient(circle at 86% 18%, rgba(244, 63, 94, 0.12), transparent 40%),
+            radial-gradient(circle at 52% 85%, rgba(99, 102, 241, 0.13), transparent 44%),
+            linear-gradient(125deg, #f0f6ff 0%, #f8fafc 48%, #f3f4ff 100%);
+        background-size: 160% 160%;
+        animation: auroraDrift 22s ease infinite;
+        transition: background-color 0.5s ease;
+    }
+
+    .lg-banner {
+        background: var(--glass-bg);
+        backdrop-filter: blur(26px) saturate(185%);
+        -webkit-backdrop-filter: blur(26px) saturate(185%);
+        border: 1px solid var(--glass-border);
+        border-radius: 20px;
+        padding: 18px 24px;
+        box-shadow: var(--glass-shadow);
+        margin-bottom: 14px;
+        transition: box-shadow 0.3s ease;
+    }
+    .lg-banner:hover {
+        box-shadow: var(--glass-shadow-hover);
+    }
+    .lg-eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #0369a1;
+        background: rgba(14, 165, 233, 0.12);
+        border: 1px solid rgba(14, 165, 233, 0.28);
+        padding: 4px 12px;
+        border-radius: 999px;
+        margin-bottom: 8px;
+    }
+    .lg-live-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background-color: #10b981;
+        display: inline-block;
+        animation: pulseGlow 2s infinite;
+    }
+    .lg-hero-title {
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-size: 1.85rem;
+        font-weight: 800;
+        background: linear-gradient(120deg, #0f172a 0%, #0369a1 52%, #4f46e5 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        margin: 0 0 4px 0;
+        line-height: 1.2;
+    }
+    .lg-hero-sub {
+        font-size: 0.92rem;
+        color: var(--text-muted);
+        margin: 0;
+    }
+
+    .ep-active-banner {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        background: linear-gradient(135deg, rgba(2, 132, 199, 0.14), rgba(79, 70, 229, 0.12));
+        backdrop-filter: blur(18px);
+        border: 1.5px solid rgba(2, 132, 199, 0.45);
+        border-left: 5px solid #0284c7;
+        border-radius: 14px;
+        padding: 11px 16px;
+        margin: 8px 0 14px 0;
+        font-size: 0.88rem;
+        color: #0f172a;
+        box-shadow: 0 6px 20px rgba(2, 132, 199, 0.10);
+    }
+
+    .lg-landing-stage {
+        background: rgba(255, 255, 255, 0.74);
+        backdrop-filter: blur(30px) saturate(195%);
+        -webkit-backdrop-filter: blur(30px) saturate(195%);
+        border: 1.5px solid rgba(255, 255, 255, 0.92);
+        border-radius: 28px;
+        padding: 32px 28px 24px 28px;
+        box-shadow: 0 24px 64px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 1);
+        text-align: center;
+        margin: 10px auto 16px auto;
+        animation: floatSlow 6s ease-in-out infinite;
+    }
+    .lg-pill-row {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+        margin-top: 16px;
+    }
+    .lg-feature-pill {
+        background: rgba(255, 255, 255, 0.82);
+        border: 1px solid rgba(203, 213, 225, 0.75);
+        border-radius: 999px;
+        padding: 6px 14px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: #1e293b;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+    }
+
+    [data-testid="stFileUploader"] {
+        background: rgba(255, 255, 255, 0.72) !important;
+        backdrop-filter: blur(22px) saturate(180%) !important;
+        -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+        border: 1.5px dashed rgba(14, 165, 233, 0.55) !important;
+        border-radius: 18px !important;
+        padding: 10px 14px !important;
+        box-shadow: 0 10px 30px rgba(14, 165, 233, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+        transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    }
+    [data-testid="stFileUploader"]:hover {
+        border-color: #0284c7 !important;
+        background: rgba(255, 255, 255, 0.90) !important;
+        box-shadow: 0 14px 36px rgba(14, 165, 233, 0.16), inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+    }
+
+    [data-testid="stSelectbox"] label,
+    [data-testid="stDateInput"] label,
+    [data-testid="stToggle"] label {
+        font-weight: 600 !important;
+        font-size: 0.85rem !important;
+        color: #1e293b !important;
+    }
+    [data-testid="stSelectbox"] [data-baseweb="select"] > div,
+    [data-testid="stDateInput"] [data-baseweb="input"] {
+        background: rgba(255, 255, 255, 0.84) !important;
+        backdrop-filter: blur(16px) !important;
+        border: 1px solid rgba(203, 213, 225, 0.9) !important;
+        border-radius: 12px !important;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04) !important;
+        transition: all 0.2s ease !important;
+    }
+    [data-testid="stSelectbox"] [data-baseweb="select"] > div:hover,
+    [data-testid="stDateInput"] [data-baseweb="input"]:hover {
+        border-color: rgba(14, 165, 233, 0.6) !important;
+        background: rgba(255, 255, 255, 0.98) !important;
+    }
+
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 8px;
+        background: rgba(255, 255, 255, 0.62);
+        backdrop-filter: blur(20px);
+        padding: 6px;
+        border-radius: 16px;
+        border: 1px solid rgba(255, 255, 255, 0.88);
+        box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+    }
+    .stTabs [data-baseweb="tab"] {
+        border-radius: 11px;
+        padding: 8px 18px;
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-weight: 700;
+        font-size: 0.9rem;
+        transition: all 0.25s ease;
+    }
+    .stTabs [aria-selected="true"] {
+        background: #ffffff !important;
+        color: #0369a1 !important;
+        box-shadow: 0 4px 14px rgba(14, 165, 233, 0.15) !important;
+    }
+
+    .stButton > button, .stDownloadButton > button {
+        background: rgba(255, 255, 255, 0.80) !important;
+        backdrop-filter: blur(16px) !important;
+        border: 1px solid rgba(255, 255, 255, 0.92) !important;
+        border-radius: 12px !important;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05) !important;
+        font-weight: 600 !important;
+        color: #0f172a !important;
+        transition: all 0.22s ease !important;
+    }
+    .stButton > button:hover, .stDownloadButton > button:hover {
+        background: rgba(255, 255, 255, 0.98) !important;
+        border-color: rgba(14, 165, 233, 0.55) !important;
+        box-shadow: 0 8px 22px rgba(14, 165, 233, 0.16) !important;
+    }
+    .stButton > button[kind="primary"] {
+        background: linear-gradient(135deg, #0284c7 0%, #4f46e5 100%) !important;
+        color: #ffffff !important;
+        border: 1px solid rgba(255, 255, 255, 0.65) !important;
+        box-shadow: 0 8px 22px rgba(2, 132, 199, 0.28) !important;
+    }
+    .stButton > button[kind="primary"]:hover {
+        background: linear-gradient(135deg, #0369a1 0%, #4338ca 100%) !important;
+        color: #ffffff !important;
+    }
+
+    @media print {
+        header {visibility: hidden;}
+        section[data-testid="stSidebar"] {display: none;}
+        .stButton > button {display: none;}
+        footer {visibility: hidden;}
+        .metric-tooltip-bubble, .ai-tooltip-bubble, #dw-global-tooltip-portal {display: none !important;}
+        .metric-hover-card, .ai-hover-card {padding: 0 !important; box-shadow: none !important; background: transparent !important;}
+        .no-print {display: none !important;}
+    }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+    th, td {
+        padding: 7px 8px;
+        text-align: center;
+        border: 1px solid #ddd;
+    }
+
+    .sw-wrapper {
+        width: 100%;
+        overflow-x: auto;
+        background: rgba(255, 255, 255, 0.94);
+        padding: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.95);
+        border-radius: 14px;
+        box-shadow: var(--glass-shadow);
+        margin-bottom: 14px;
+    }
+    .sw-title-banner {
+        background: linear-gradient(90deg, #e0f2fe 0%, #ede9fe 100%);
+        color: #0f172a;
+        font-weight: 800;
+        font-size: 1.14rem;
+        text-align: center;
+        padding: 8px 12px;
+        border: 1px solid #334155;
+        letter-spacing: 0.4px;
+        margin-bottom: 6px;
+        border-radius: 6px;
+    }
+    .sw-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-family: 'Inter', Arial, sans-serif;
+        font-size: 0.83rem;
+        color: #000000;
+        margin-bottom: 14px;
+    }
+    .sw-table:last-child {
+        margin-bottom: 0;
+    }
+    .sw-table th, .sw-table td {
+        border: 1px solid #334155;
+        padding: 5px 8px;
+        vertical-align: middle;
+    }
+    .sw-sec-aktif {
+        background-color: #991b1b !important;
+        color: #ffffff !important;
+        font-weight: 700;
+        font-size: 0.9rem;
+        text-align: center;
+        padding: 6px 8px !important;
+    }
+    .sw-sec-tamat {
+        background-color: #065f46 !important;
+        color: #ffffff !important;
+        font-weight: 700;
+        font-size: 0.9rem;
+        text-align: center;
+        padding: 6px 8px !important;
+    }
+    .sw-sec-lap {
+        background-color: #7c2d12 !important;
+        color: #ffffff !important;
+        font-weight: 700;
+        font-size: 0.9rem;
+        text-align: center;
+        padding: 6px 8px !important;
+    }
+    .sw-col-hdr {
+        background-color: #fde68a !important;
+        color: #0f172a !important;
+        font-weight: 700;
+        text-align: center !important;
+        line-height: 1.25;
+    }
+    .sw-tiada {
+        background-color: #ffffff !important;
+        color: #475569 !important;
+        font-weight: 700;
+        text-align: center !important;
+        padding: 7px !important;
+    }
+    .sw-lok-link, .sw-cnt-link {
+        cursor: pointer;
+        background-color: #ffffff !important;
+        color: #0f172a !important;
+        font-weight: 600;
+        transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .sw-lok-link {
+        text-align: left !important;
+    }
+    .sw-lok-link:hover, .sw-cnt-link:hover {
+        background-color: #e0f2fe !important;
+        color: #0369a1 !important;
+        text-decoration: underline;
+    }
+
+    [class*="st-key-sw_jump_trigger_"],
+    [class*="st-key-ep_jump_trigger_"],
+    [class*="st-key-rk_jump_trigger_"],
+    [class*="st-key-pl_jump_trigger_"] {
+        position: absolute !important;
+        left: -9999px !important;
+        top: 0 !important;
+        width: 1px !important;
+        height: 1px !important;
+        overflow: hidden !important;
+        opacity: 0.01 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    .metric-hover-card {
+        position: relative;
+        background: var(--glass-bg-strong);
+        border: 1px solid var(--glass-border);
+        border-radius: 16px;
+        padding: 13px 15px;
+        box-shadow: var(--glass-shadow);
+        transition: background-color 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
+        cursor: pointer;
+        margin-bottom: 14px;
+    }
+    .metric-hover-card:hover {
+        background: rgba(240, 249, 255, 0.96);
+        border-color: rgba(14, 165, 233, 0.65);
+        box-shadow: var(--glass-shadow-hover);
+    }
+    .metric-hover-label {
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: var(--text-muted);
+        line-height: 1.35;
+        margin-bottom: 4px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 5px;
+    }
+    .metric-hover-badge {
+        font-size: 0.68rem;
+        color: #0369a1;
+        background: rgba(14, 165, 233, 0.14);
+        border: 1px solid rgba(14, 165, 233, 0.38);
+        border-radius: 50%;
+        width: 18px;
+        height: 18px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        flex-shrink: 0;
+    }
+    .metric-hover-value {
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-size: 1.92rem;
+        font-weight: 800;
+        color: var(--text-primary);
+        line-height: 1.15;
+    }
+    .metric-hover-sub {
+        font-size: 0.75rem;
+        color: var(--text-muted);
+        margin-top: 4px;
+    }
+
+    .ai-hover-card {
+        position: relative;
+        padding: 12px 14px;
+        border-radius: 16px;
+        border: 1px solid var(--glass-border);
+        background: var(--glass-bg-strong);
+        box-shadow: var(--glass-shadow);
+        transition: background-color 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
+        cursor: help;
+        margin-bottom: 10px;
+    }
+    .ai-hover-card:hover {
+        background: rgba(240, 249, 255, 0.96);
+        border-color: rgba(14, 165, 233, 0.65);
+        box-shadow: var(--glass-shadow-hover);
+    }
+    .ai-graph-info-strip {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 12px;
+        border-radius: 12px;
+        border: 1px solid rgba(14, 165, 233, 0.32);
+        background: rgba(255, 255, 255, 0.84);
+        margin-bottom: 6px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: #0f172a;
+        cursor: help;
+        transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+    .ai-graph-info-strip:hover {
+        background: rgba(224, 242, 254, 0.95);
+        border-color: #0284c7;
+    }
+    .ai-card-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-weight: 700;
+        font-size: 0.92rem;
+    }
+    .ai-card-pill {
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 2px 9px;
+        border-radius: 999px;
+        background-color: rgba(14, 165, 233, 0.14);
+        color: #0369a1;
+        border: 1px solid rgba(14, 165, 233, 0.35);
+        white-space: nowrap;
+    }
+
+    .metric-tooltip-bubble, .ai-tooltip-bubble {
+        display: none !important;
+    }
+
+    .ai-data-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.82rem;
+        background-color: rgba(255, 255, 255, 0.95);
+        color: #0f172a;
+        border-radius: 8px;
+        overflow: hidden;
+    }
+    .ai-data-table th {
+        background-color: #f1f5f9;
+        color: #0f172a;
+        font-weight: 700;
+        padding: 6px 8px;
+        border: 1px solid #cbd5e1;
+        text-align: center;
+    }
+    .ai-data-table td {
+        padding: 5px 8px;
+        border: 1px solid #e2e8f0;
+        color: #0f172a;
+    }
+    .ai-data-table tr:nth-child(even) td {
+        background-color: #f8fafc;
+    }
+    .ai-conclusion-box {
+        background: rgba(255, 255, 255, 0.82);
+        border-left: 4px solid #0284c7;
+        border-top: 1px solid rgba(255, 255, 255, 0.92);
+        border-right: 1px solid rgba(255, 255, 255, 0.92);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.92);
+        border-radius: 0 12px 12px 0;
+        padding: 10px 14px;
+        margin: 4px 0 12px 0;
+        font-size: 0.83rem;
+        line-height: 1.5;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+    }
+    .ai-conclusion-title {
+        font-weight: 700;
+        font-size: 0.84rem;
+        color: #0369a1;
+        margin-bottom: 3px;
+    }
+    .ai-table-conclusion {
+        margin-top: 8px;
+        padding: 8px 10px;
+        border-radius: 0 8px 8px 0;
+        background-color: rgba(14, 165, 233, 0.08);
+        border-left: 3px solid #0284c7;
+        font-size: 0.81rem;
+        line-height: 1.48;
+    }
+
+    .ops-pill-ok {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: rgba(16, 185, 129, 0.14);
+        color: #065f46;
+        border: 1px solid rgba(16, 185, 129, 0.35);
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 700;
+    }
+    .ops-pill-miss {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: rgba(244, 63, 94, 0.14);
+        color: #9f1239;
+        border: 1px solid rgba(244, 63, 94, 0.4);
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 700;
+    }
+    .sla-pill-red {
+        display: inline-block;
+        background: #dc2626;
+        color: #ffffff;
+        font-weight: 800;
+        font-size: 0.74rem;
+        padding: 2px 8px;
+        border-radius: 999px;
+        box-shadow: 0 2px 8px rgba(220, 38, 38, 0.35);
+    }
+    .sla-pill-ok {
+        display: inline-block;
+        background: #dcfce7;
+        color: #166534;
+        font-weight: 700;
+        font-size: 0.74rem;
+        padding: 2px 8px;
+        border-radius: 999px;
+    }
+
+    .risk-radar-strip {
+        background: linear-gradient(135deg, rgba(255, 255, 255, 0.86), rgba(241, 245, 249, 0.80));
+        backdrop-filter: blur(24px) saturate(185%);
+        -webkit-backdrop-filter: blur(24px) saturate(185%);
+        border: 1px solid rgba(255, 255, 255, 0.96);
+        border-radius: 18px;
+        padding: 14px 16px 16px 16px;
+        margin: 4px 0 12px 0;
+        box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 1);
+    }
+    .risk-radar-header {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        padding-bottom: 10px;
+        margin-bottom: 12px;
+        border-bottom: 1px solid rgba(203, 213, 225, 0.65);
+    }
+    .risk-radar-title-group {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+    .risk-radar-eyebrow {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.68rem;
+        font-weight: 800;
+        letter-spacing: 0.07em;
+        color: #0369a1;
+        background: rgba(14, 165, 233, 0.13);
+        border: 1px solid rgba(14, 165, 233, 0.30);
+        padding: 3px 8px;
+        border-radius: 6px;
+    }
+    .risk-radar-title {
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-size: 0.94rem;
+        font-weight: 800;
+        color: #0f172a;
+    }
+    .risk-radar-sub {
+        font-size: 0.76rem;
+        color: #64748b;
+    }
+    .risk-radar-counts {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.76rem;
+        font-weight: 700;
+    }
+    .rc-chip {
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.92);
+        border: 1px solid rgba(203, 213, 225, 0.8);
+    }
+    .rc-krit { color: #b91c1c; }
+    .rc-tinggi { color: #b45309; }
+    .rc-sed { color: #0369a1; }
+
+    .risk-radar-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+        justify-content: center;
+    }
+    @media (max-width: 1100px) {
+        .risk-radar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+        .risk-radar-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    .risk-exec-card {
+        position: relative !important;
+        overflow: hidden !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: space-between !important;
+        background: rgba(255, 255, 255, 0.94) !important;
+        border: 1px solid rgba(226, 232, 240, 0.95) !important;
+        border-radius: 13px !important;
+        padding: 10px 12px !important;
+        margin: 0 !important;
+        cursor: pointer !important;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04) !important;
+        transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease !important;
+    }
+    .risk-exec-card:hover {
+        transform: translateY(-2px) !important;
+        background: #ffffff !important;
+        border-color: #0284c7 !important;
+        box-shadow: 0 10px 24px rgba(2, 132, 199, 0.16) !important;
+    }
+    .risk-card-kritikal {
+        border-left: 4px solid #dc2626 !important;
+        animation: critHaloPulse 2.6s ease-in-out infinite;
+    }
+    .risk-card-tinggi {
+        border-left: 4px solid #d97706 !important;
+    }
+    .risk-card-sederhana {
+        border-left: 4px solid #0284c7 !important;
+    }
+    .risk-card-shine {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 38%;
+        height: 100%;
+        background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(186,230,253,0.42) 50%, rgba(255,255,255,0) 100%);
+        animation: riskSheenSweep 4.2s ease-in-out infinite;
+        pointer-events: none;
+    }
+    .risk-card-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-bottom: 5px;
+    }
+    .risk-card-rank {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: #64748b;
+    }
+    .risk-card-badge {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.66rem;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        padding: 2px 7px;
+        border-radius: 999px;
+    }
+    .risk-card-score {
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-size: 0.95rem;
+        font-weight: 800;
+        color: #0f172a;
+        margin-left: auto;
+    }
+    .risk-card-score small {
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: #64748b;
+    }
+    .risk-card-lok {
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-size: 0.79rem;
+        font-weight: 700;
+        color: #0f172a;
+        line-height: 1.3;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        min-height: 2.05em;
+        margin-bottom: 6px;
+    }
+    .risk-card-meta {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 0.72rem;
+        color: #475569;
+        padding-top: 5px;
+        border-top: 1px dashed #e2e8f0;
+    }
+    .risk-card-proj {
+        color: #0369a1;
+        font-weight: 600;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# =========================================================
+# GLOBAL FLOATING DARK-GLASS PORTAL (HOVER & CLICK-TO-PIN)
+# =========================================================
+components.html(
+    """
+    <script>
+    (function() {
+        const doc = window.parent.document;
+        const win = window.parent;
+
+        if (!doc.getElementById('dw-portal-style')) {
+            const st = doc.createElement('style');
+            st.id = 'dw-portal-style';
+            st.textContent = `
+                #dw-global-tooltip-portal {
+                    position: fixed;
+                    z-index: 2147483647;
+                    pointer-events: auto;
+                    width: 440px;
+                    max-width: 92vw;
+                    max-height: 76vh;
+                    overflow-y: auto;
+                    overscroll-behavior: contain;
+                    scrollbar-width: thin;
+                    scrollbar-color: #38bdf8 rgba(255, 255, 255, 0.12);
+                    background: rgba(15, 23, 42, 0.97);
+                    backdrop-filter: blur(22px) saturate(180%);
+                    -webkit-backdrop-filter: blur(22px) saturate(180%);
+                    color: #f8fafc;
+                    padding: 15px 17px 16px 17px;
+                    border-radius: 14px;
+                    box-shadow: 0 22px 48px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(125, 211, 252, 0.36);
+                    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+                    font-size: 0.82rem;
+                    line-height: 1.5;
+                    text-align: left;
+                    opacity: 0;
+                    visibility: hidden;
+                    transform: translateY(4px);
+                    transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+                }
+                #dw-global-tooltip-portal::-webkit-scrollbar { width: 7px; }
+                #dw-global-tooltip-portal::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.08); border-radius: 8px; }
+                #dw-global-tooltip-portal::-webkit-scrollbar-thumb { background: #38bdf8; border-radius: 8px; }
+                #dw-global-tooltip-portal.dw-visible {
+                    opacity: 1;
+                    visibility: visible;
+                    transform: translateY(0);
+                }
+                #dw-global-tooltip-portal .dw-portal-close-bar {
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
+                    font-size: 0.71rem;
+                    color: #94a3b8;
+                    margin-bottom: 6px;
+                    padding-bottom: 4px;
+                    border-bottom: 1px dashed rgba(148, 163, 184, 0.25);
+                }
+                #dw-global-tooltip-portal .dw-portal-close-btn {
+                    background: rgba(255, 255, 255, 0.12);
+                    color: #e2e8f0;
+                    border: none;
+                    border-radius: 6px;
+                    padding: 1px 7px;
+                    font-size: 0.75rem;
+                    font-weight: 700;
+                    cursor: pointer;
+                }
+                #dw-global-tooltip-portal .dw-portal-close-btn:hover {
+                    background: rgba(239, 68, 68, 0.75);
+                    color: #ffffff;
+                }
+                #dw-global-tooltip-portal .tooltip-title {
+                    font-size: 0.92rem;
+                    font-weight: 700;
+                    color: #7dd3fc;
+                    margin-bottom: 6px;
+                    border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+                    padding-bottom: 5px;
+                }
+                #dw-global-tooltip-portal .tooltip-section { margin-bottom: 7px; }
+                #dw-global-tooltip-portal .tooltip-formula {
+                    background-color: rgba(255, 255, 255, 0.10);
+                    padding: 6px 9px;
+                    border-radius: 7px;
+                    font-family: 'JetBrains Mono', monospace;
+                    font-size: 0.78rem;
+                    color: #fde68a;
+                    margin: 4px 0 6px 0;
+                }
+                #dw-global-tooltip-portal .tooltip-current {
+                    background-color: rgba(56, 189, 248, 0.18);
+                    border-left: 3px solid #38bdf8;
+                    padding: 7px 9px;
+                    border-radius: 5px;
+                    margin-top: 6px;
+                    color: #e0f2fe;
+                }
+            `;
+            doc.head.appendChild(st);
+        }
+
+        let portal = doc.getElementById('dw-global-tooltip-portal');
+        if (!portal) {
+            portal = doc.createElement('div');
+            portal.id = 'dw-global-tooltip-portal';
+            doc.body.appendChild(portal);
+        }
+
+        let activeHost = null;
+        let pinnedHost = null;
+        let hideTimer = null;
+
+        function clearHideTimer() {
+            if (hideTimer) {
+                clearTimeout(hideTimer);
+                hideTimer = null;
+            }
+        }
+
+        function hidePortalNow() {
+            clearHideTimer();
+            if (portal) portal.classList.remove('dw-visible');
+            activeHost = null;
+            pinnedHost = null;
+        }
+
+        function scheduleHidePortal() {
+            if (pinnedHost) return;
+            clearHideTimer();
+            hideTimer = setTimeout(() => {
+                if (pinnedHost) return;
+                if (portal && portal.matches(':hover')) return;
+                if (activeHost && activeHost.matches(':hover')) return;
+                hidePortalNow();
+            }, 280);
+        }
+
+        function positionPortalSideBySide(anchorRect, isKpiCard) {
+            const pad = 14;
+            const gap = 14;
+            const pWidth = Math.min(440, win.innerWidth - pad * 2);
+            portal.style.width = pWidth + 'px';
+
+            const pRect = portal.getBoundingClientRect();
+            const pHeight = Math.min(pRect.height || 260, win.innerHeight * 0.76);
+
+            if (isKpiCard) {
+                let left = anchorRect.left;
+                if (left + pWidth > win.innerWidth - pad) left = win.innerWidth - pWidth - pad;
+                if (left < pad) left = pad;
+                let top = anchorRect.bottom + 8;
+                if (top + pHeight > win.innerHeight - pad) top = Math.max(pad, anchorRect.top - pHeight - 8);
+                portal.style.left = Math.round(left) + 'px';
+                portal.style.top = Math.round(top) + 'px';
+                return;
+            }
+
+            const anchorCenterX = anchorRect.left + anchorRect.width / 2;
+            const isLeftColumn = anchorCenterX < (win.innerWidth * 0.52);
+            let left = isLeftColumn ? (anchorRect.right + gap) : (anchorRect.left - pWidth - gap);
+            if (left + pWidth > win.innerWidth - pad) left = win.innerWidth - pWidth - pad;
+            if (left < pad) left = pad;
+
+            let top = anchorRect.top;
+            if (top + pHeight > win.innerHeight - pad) top = win.innerHeight - pHeight - pad;
+            if (top < pad) top = pad;
+
+            portal.style.left = Math.round(left) + 'px';
+            portal.style.top = Math.round(top) + 'px';
+        }
+
+        function findPrecedingChartBubble(chartContainer) {
+            if (!chartContainer) return null;
+            let el = chartContainer.closest('[data-testid="stElementContainer"], .element-container') || chartContainer;
+            let prev = el.previousElementSibling;
+            let hops = 0;
+            while (prev && hops < 3) {
+                const strip = prev.querySelector('.ai-graph-info-strip');
+                if (strip) {
+                    const bubble = strip.querySelector('.ai-tooltip-bubble');
+                    if (bubble) return bubble;
+                }
+                prev = prev.previousElementSibling;
+                hops += 1;
+            }
+            return null;
+        }
+
+        function renderBubbleIntoPortal(hostEl, bubbleEl, isKpiCard, pinMode) {
+            clearHideTimer();
+            if (pinMode) pinnedHost = hostEl;
+            if (activeHost !== hostEl || pinMode) {
+                activeHost = hostEl;
+                const pinTag = pinnedHost ? '📌 Dipin (Skrol senarai penuh) ' : '↕️ Arah kursor ke sini & skrol untuk baca penuh';
+                portal.innerHTML =
+                    '<div class="dw-portal-close-bar">' +
+                    '<span>' + pinTag + '</span>' +
+                    '<button type="button" class="dw-portal-close-btn" title="Tutup">✕</button>' +
+                    '</div>' +
+                    bubbleEl.innerHTML;
+                portal.scrollTop = 0;
+                portal.classList.add('dw-visible');
+                const closeBtn = portal.querySelector('.dw-portal-close-btn');
+                if (closeBtn) {
+                    closeBtn.addEventListener('click', function(ev) {
+                        ev.stopPropagation();
+                        hidePortalNow();
+                    });
+                }
+            }
+            positionPortalSideBySide(hostEl.getBoundingClientRect(), isKpiCard);
+        }
+
+        function resolveTargetBubble(target) {
+            if (!target || !target.closest) return null;
+            const kpiCard = target.closest('.metric-hover-card');
+            if (kpiCard) {
+                const b = kpiCard.querySelector('.metric-tooltip-bubble');
+                if (b) return { host: kpiCard, bubble: b, isKpi: true };
+            }
+            const cntCell = target.closest('.sw-cnt-link');
+            if (cntCell) {
+                const b = cntCell.querySelector('.ai-tooltip-bubble');
+                if (b) return { host: cntCell, bubble: b, isKpi: false };
+            }
+            const aiCard = target.closest('.ai-hover-card, .ai-graph-info-strip');
+            if (aiCard) {
+                const b = aiCard.querySelector('.ai-tooltip-bubble');
+                if (b) return { host: aiCard, bubble: b, isKpi: false };
+            }
+            const chartEl = target.closest('[data-testid="stPlotlyChart"]');
+            if (chartEl) {
+                const b = findPrecedingChartBubble(chartEl);
+                if (b) return { host: chartEl, bubble: b, isKpi: false };
+            }
+            return null;
+        }
+
+        if (!win._dwTooltipPortalBound) {
+            win._dwTooltipPortalBound = true;
+            portal.addEventListener('mouseenter', clearHideTimer);
+            portal.addEventListener('mouseleave', scheduleHidePortal);
+
+            doc.addEventListener('mouseover', function(e) {
+                if (pinnedHost) return;
+                if (e.target === portal || portal.contains(e.target)) {
+                    clearHideTimer();
+                    return;
+                }
+                const found = resolveTargetBubble(e.target);
+                if (found) {
+                    renderBubbleIntoPortal(found.host, found.bubble, found.isKpi, false);
+                } else if (activeHost) {
+                    scheduleHidePortal();
+                }
+            }, true);
+
+            doc.addEventListener('mouseleave', scheduleHidePortal, true);
+
+            doc.addEventListener('click', function(e) {
+                if (e.target && (e.target === portal || portal.contains(e.target))) return;
+                const pinTarget = e.target && e.target.closest ? e.target.closest('.sw-cnt-link, .metric-hover-card') : null;
+                if (pinTarget) {
+                    const found = resolveTargetBubble(pinTarget);
+                    if (found) {
+                        renderBubbleIntoPortal(found.host, found.bubble, found.isKpi, true);
+                        return;
+                    }
+                }
+                if (pinnedHost || (e.target && (e.target.closest('[data-baseweb="tab"]') || e.target.closest('button:not(.dw-portal-close-btn)')))) {
+                    hidePortalNow();
+                }
+            }, true);
+
+            win.addEventListener('scroll', function(e) {
+                if (pinnedHost) return;
+                if (e && e.target && (e.target === portal || (portal && portal.contains(e.target)))) return;
+                hidePortalNow();
+            }, true);
+        }
+    })();
+    </script>
+    """,
+    height=0,
+)
+
+
+# =========================================================
+# TAXONOMY PENYAKIT, SLA POA CDC 2026 & PRIVACY ENGINE
+# =========================================================
+CDC_CORE_SUBUNITS = ["VPD", "FWBD", "HFMD & ZOONOSIS", "SURVELAN"]
+
+# Format: Canonical Disease -> (SubUnit, Action_SLA_Hours, Outbreak_IP_Days, High_Priority, Alert_Line, Action_Line)
+DISEASE_META = {
+    # SUB-UNIT VPD
+    "CHICKEN POX": ("VPD", 48, 42, False, None, None),
+    "HEPATITIS B": ("VPD", 72, 42, False, None, None),
+    "MEASLES": ("VPD", 48, 42, True, 1.0, 2.0),
+    "PERTUSSIS": ("VPD", 48, 42, True, None, None),
+    "DIPHTHERIA": ("VPD", 24, 10, True, 1.0, 1.0),
+    "MUMPS": ("VPD", 72, 50, False, None, None),
+    "RUBELLA": ("VPD", 48, 42, False, None, None),
+    "AFP": ("VPD", 48, 14, True, 1.0, 1.0),
+    "POLIOMYELITIS": ("VPD", 24, 14, True, 1.0, 1.0),
+    "TETANUS": ("VPD", 72, 14, False, None, None),
+    # SUB-UNIT FWBD
+    "KERACUNAN MAKANAN": ("FWBD", 24, 10, False, None, None),
+    "DISENTRI": ("FWBD", 24, 10, False, None, None),
+    "TIFOID": ("FWBD", 24, 42, True, None, None),
+    "HEPATITIS A": ("FWBD", 24, 56, False, None, None),
+    "KOLERA": ("FWBD", 24, 10, True, 1.0, 1.0),
+    # SUB-UNIT HFMD & ZOONOSIS
+    "HFMD": ("HFMD & ZOONOSIS", 72, 10, False, 40.0, 69.0),
+    "COVID-19": ("HFMD & ZOONOSIS", 72, 28, False, None, None),
+    "LEPTOSPIROSIS": ("HFMD & ZOONOSIS", 168, 28, False, None, None),
+    "MPOX": ("HFMD & ZOONOSIS", 24, 42, True, 1.0, 1.0),
+    "MERS-COV": ("HFMD & ZOONOSIS", 24, 28, True, 1.0, 1.0),
+    "SCABIES": ("HFMD & ZOONOSIS", 72, 14, False, None, None),
+    "ANIMAL BITE": ("HFMD & ZOONOSIS", 72, 14, False, None, None),
+    "RABIES": ("HFMD & ZOONOSIS", 24, 14, True, 1.0, 1.0),
+    "MELIOIDOSIS": ("HFMD & ZOONOSIS", 72, 14, False, None, None),
+    "BRUCELLOSIS": ("HFMD & ZOONOSIS", 72, 14, False, None, None),
+    "PLAGUE": ("HFMD & ZOONOSIS", 24, 10, True, 1.0, 1.0),
+    "EBOLA": ("HFMD & ZOONOSIS", 24, 21, True, 1.0, 1.0),
+    "NIPAH VIRUS": ("HFMD & ZOONOSIS", 24, 28, True, 1.0, 1.0),
+    # SUB-UNIT SURVELAN
+    "INFLUENZA A": ("SURVELAN", 72, 10, False, None, None),
+    "INFLUENZA B": ("SURVELAN", 72, 10, False, None, None),
+    "INFLUENZA A/B": ("SURVELAN", 72, 10, False, None, None),
+    "ILI": ("SURVELAN", 72, 10, False, None, None),
+    "SARI": ("SURVELAN", 48, 10, False, None, None),
+    "AGE": ("SURVELAN", 72, 10, False, None, None),
+    "NOROVIRUS": ("SURVELAN", 72, 10, False, None, None),
+    "ROTAVIRUS": ("SURVELAN", 72, 10, False, None, None),
+    "RSV": ("SURVELAN", 72, 10, False, None, None),
+    "ENTEROVIRUS": ("SURVELAN", 72, 10, False, None, None),
+    "AVIAN INFLUENZA": ("SURVELAN", 24, 10, True, 1.0, 1.0),
+    "VIRAL ENCEPHALITIS": ("SURVELAN", 48, 14, False, None, None),
+    "KONJUNKTIVITIS": ("SURVELAN", 72, 10, False, None, None),
+    # UNIT LAIN DI PKC (UNTUK MOD BULETIN PENUH)
+    "DENGGI": ("VEKTOR", 24, 14, False, 46.0, 72.0),
+    "CHIKUNGUNYA": ("VEKTOR", 24, 14, False, None, None),
+    "MALARIA": ("VEKTOR", 24, 14, True, None, None),
+    "TYPHUS": ("VEKTOR", 72, 14, False, None, None),
+    "TUBERKULOSIS": ("TIBI & KUSTA", 72, 30, False, None, None),
+    "KUSTA": ("TIBI & KUSTA", 72, 30, False, None, None),
+    "HIV/AIDS": ("HIV / STI", 72, 30, False, None, None),
+    "SYPHILIS": ("HIV / STI", 72, 30, False, None, None),
+    "GONORRHOEA": ("HIV / STI", 72, 30, False, None, None),
+    "HEPATITIS C": ("HIV / STI", 72, 30, False, None, None),
+}
+
+STATUTORY_24H_DISEASES = {
+    "KERACUNAN MAKANAN",
+    "DISENTRI",
+    "TIFOID",
+    "KOLERA",
+    "HFMD",
+    "COVID-19",
+    "MEASLES",
+    "DIPHTHERIA",
+    "PERTUSSIS",
+    "POLIOMYELITIS",
+    "MPOX",
+    "MERS-COV",
+    "RABIES",
+    "PLAGUE",
+    "EBOLA",
+    "AVIAN INFLUENZA",
+    "DENGGI",
+    "MALARIA",
+}
+
+
+def get_embedded_gemini_key():
+    try:
+        if "GEMINI_API_KEY" in st.secrets:
+            val = str(st.secrets["GEMINI_API_KEY"]).strip()
+            if val:
+                return val
+    except Exception:
+        pass
+    return os.environ.get("GEMINI_API_KEY", "").strip()
+
+
+def get_today_malaysia():
+    try:
+        return pd.Timestamp.now(tz="Asia/Kuala_Lumpur").tz_localize(None).normalize()
+    except Exception:
+        return pd.Timestamp.today().normalize()
+
+
+def fmt_date_short(dt):
+    if pd.isna(dt):
+        return "-"
+    try:
+        ts = pd.Timestamp(dt)
+        return f"{ts.day:02d}/{ts.month:02d}/{ts.year}"
+    except Exception:
+        return str(dt)
+
+
+def mask_patient_name(val, privacy_on=True):
+    if pd.isna(val) or not str(val).strip() or str(val).strip().upper() == "NAN":
+        return "TIADA NAMA"
+    s = re.sub(r"\s+", " ", str(val).strip())
+    if not privacy_on:
+        return s
+    parts = s.split(" ")
+    masked = []
+    for p in parts:
+        if p.upper() in {"BIN", "BINTI", "BT", "A/L", "A/P", "B", "B."}:
+            masked.append(p.upper())
+        elif len(p) <= 2:
+            masked.append(p[0] + "*")
+        else:
+            masked.append(p[0] + ("*" * min(len(p) - 1, 5)))
+    return " ".join(masked)
+
+
+def mask_ic_no(val, privacy_on=True):
+    if pd.isna(val) or not str(val).strip() or str(val).strip().upper() == "NAN":
+        return "-"
+    s = str(val).strip().replace(".0", "")
+    if not privacy_on:
+        return s
+    clean = re.sub(r"[^A-Za-z0-9]", "", s)
+    if len(clean) >= 10:
+        return f"{clean[:6]}-**-{clean[-2:]}"
+    if len(clean) >= 5:
+        return f"{clean[:2]}***{clean[-2:]}"
+    return "***"
+
+
+def clean_locality_display(lok):
+    if pd.isna(lok):
+        return "TIADA LOKALITI"
+    s = re.sub(r"\s+", " ", str(lok).strip())
+    if not s or s.upper() == "NAN":
+        return "TIADA LOKALITI"
+    if s.count("(") > s.count(")"):
+        s += ")" * (s.count("(") - s.count(")"))
+    return s
+
+
+def parse_address(address):
+    address = str(address).upper()
+    blok, tingkat = "TIDAK PASTI", "TIDAK PASTI"
+
+    match_unit = re.search(r"\b([A-Z0-9]{1,5})\s*-\s*(\d{1,2}[A-Z]?)\s*-\s*[A-Z0-9]+\b", address)
+    if match_unit:
+        blok, tingkat = match_unit.group(1), match_unit.group(2)
+    else:
+        match_blok = re.search(r"(?:BLOK|BLOCK|TOWER|MENARA)\s*([A-Z0-9]{1,5})", address)
+        if match_blok:
+            blok = match_blok.group(1)
+        match_tingkat = re.search(r"(?:TINGKAT|LEVEL|ARAS|TGKT)\s*(\d{1,2}[A-Z]?)", address)
+        if match_tingkat:
+            tingkat = match_tingkat.group(1)
+
+    if blok != "TIDAK PASTI":
+        b_clean = re.sub(r"^0+", "", blok)
+        blok = b_clean if b_clean else "0"
+    if tingkat != "TIDAK PASTI":
+        t_clean = re.sub(r"^0+", "", tingkat)
+        tingkat = t_clean if t_clean else "0"
+
+    return pd.Series([blok, tingkat])
+
+
+def normalize_disease_and_subunit(raw_diag, raw_subdiag="", fallback_subunit="LAIN-LAIN"):
+    d = re.sub(r"\s+", " ", str(raw_diag or "").strip().upper())
+    sd = re.sub(r"\s+", " ", str(raw_subdiag or "").strip().upper())
+
+    if "VIRAL HEPATITIS" in d or d == "HEPATITIS":
+        if "HEPATITIS A" in sd or "HEP A" in sd:
+            canon = "HEPATITIS A"
+        elif "HEPATITIS C" in sd or "HEP C" in sd:
+            canon = "HEPATITIS C"
+        else:
+            canon = "HEPATITIS B"
+    elif d in {"FOOD POISONING", "KRM", "KERACUNAN MAKANAN"} or "KERACUNAN" in d:
+        canon = "KERACUNAN MAKANAN"
+    elif d in {"DYSENTRY", "DYSENTERY", "DISENTRI"}:
+        canon = "DISENTRI"
+    elif "TYPHOID" in d or "PARATYPHOID" in d or "TIFOID" in d:
+        canon = "TIFOID"
+    elif d in {"CHOLERA", "KOLERA"}:
+        canon = "KOLERA"
+    elif "HEPATITIS A" in d or d == "HEP. A" or d == "HEP A":
+        canon = "HEPATITIS A"
+    elif "HEPATITIS B" in d or d == "HEP B":
+        canon = "HEPATITIS B"
+    elif "HEPATITIS C" in d or d == "HEP C":
+        canon = "HEPATITIS C"
+    elif "CHICKEN" in d or "VARICELLA" in d:
+        canon = "CHICKEN POX"
+    elif "PERTUS" in d:
+        canon = "PERTUSSIS"
+    elif "DIPHT" in d or "DIFTERIA" in d:
+        canon = "DIPHTHERIA"
+    elif "MEASLES" in d or "CAMPAK" in d:
+        canon = "MEASLES"
+    elif "COVID" in d:
+        canon = "COVID-19"
+    elif "MONKEY" in d or "MPOX" in d:
+        canon = "MPOX"
+    elif "LEPTO" in d:
+        canon = "LEPTOSPIROSIS"
+    elif "MELIOID" in d or "MEILOID" in d or "MELIOD" in d:
+        canon = "MELIOIDOSIS"
+    elif "HFMD" in d or "HAND, FOOT" in d:
+        canon = "HFMD"
+    elif "DENGUE" in d or "DENGGI" in d:
+        canon = "DENGGI"
+    elif "TUBERCULOSIS" in d or d == "TB" or "TIBI" in d:
+        canon = "TUBERKULOSIS"
+    elif "LEPROSY" in d or "KUSTA" in d:
+        canon = "KUSTA"
+    elif "INFLUENZA A/B" in d or "INFLUENZA A & B" in d:
+        canon = "INFLUENZA A/B"
+    elif "INFLUENZA A" in d:
+        canon = "INFLUENZA A"
+    elif "INFLUENZA B" in d:
+        canon = "INFLUENZA B"
+    elif "AVIAN" in d:
+        canon = "AVIAN INFLUENZA"
+    elif "INFLUENZA" in d or d == "ILI":
+        canon = "ILI"
+    elif "NOROVIRUS" in sd or "NOROVIRUS" in d:
+        canon = "NOROVIRUS"
+    elif "ROTAVIRUS" in d:
+        canon = "ROTAVIRUS"
+    elif "CONJUNCTIVITIS" in d or "KONJUNKTIVITIS" in d:
+        canon = "KONJUNKTIVITIS"
+    elif "ACUTE FLACCID" in d or d == "AFP":
+        canon = "AFP"
+    elif "POLIO" in d:
+        canon = "POLIOMYELITIS"
+    else:
+        canon = d if d and d != "NAN" else "TIDAK DINYATAKAN"
+
+    meta = DISEASE_META.get(canon)
+    if meta:
+        return canon, meta[0], meta[1], meta[2], meta[3]
+    return canon, fallback_subunit, 72, 14, False
+
+
+def normalize_case_status(raw_status):
+    s = re.sub(r"\s+", " ", str(raw_status or "").strip().upper())
+    if not s or s == "NAN" or "BELUM AMBIL" in s or s == "BAT":
+        return "BELUM AMBIL TINDAKAN"
+    if "PINDAH" in s:
+        return "PINDAH"
+    if "ABAI" in s or "BATAL" in s or "DISCARD" in s:
+        return "ABAI"
+    if "DAFTAR NOTIFIKASI" in s or "PENDING" in s or "SIASATAN" in s or "KEMASKINI" in s:
+        return "DAFTAR NOTIFIKASI"
+    if "DAFTAR KES" in s or s == "DAFTAR" or s == "REG":
+        return "DAFTAR KES"
+    return "DAFTAR NOTIFIKASI"
+
+
+def classify_facility_sector(jenis_val, fac_name):
+    j = str(jenis_val or "").upper()
+    f = str(fac_name or "").upper()
+    if "SWASTA" in j or "PRIVATE" in j or "GP" in j:
+        return "SWASTA"
+    if any(
+        k in j
+        for k in ["KERAJAAN", "KESIHATAN", "AWAM", "UNIVERSITI", "PEJABAT KESIHATAN", "DBKL"]
+    ) or any(
+        k in f
+        for k in ["HOSPITAL AMPANG", "HOSPITAL KUALA LUMPUR", "HKL", "HUKM", "HCTM", "HPKK", "KLINIK KESIHATAN", "PKD"]
+    ):
+        return "AWAM"
+    if any(k in f for k in ["KLINIK", "POLIKLINIK", "MEDICAL", "PUSAT PERUBATAN", "GLENEAGLES", "SUNWAY", "PANTAI"]):
+        return "SWASTA"
+    return "LAIN-LAIN"
+
+
+def parse_mixed_date_series(ser):
+    if ser is None or len(ser) == 0:
+        return pd.Series(dtype="datetime64[ns]")
+    cleaned = ser.astype(str).str.strip()
+    cleaned = cleaned.str.replace(r"^(?:GF\s*:?\s*|LAPORAN AWAL\s*:?\s*)", "", regex=True)
+    cleaned = cleaned.replace({"nan": pd.NA, "NaT": pd.NA, "None": pd.NA, "": pd.NA, "-": pd.NA})
+    try:
+        dt = pd.to_datetime(cleaned, format="mixed", dayfirst=True, errors="coerce")
+    except Exception:
+        dt = pd.to_datetime(cleaned, dayfirst=True, errors="coerce")
+    dt = dt.mask(dt.dt.year < 2015, pd.NaT)
+    return dt
+
+
+def extract_premise_or_locality(lok_val, addr_val, work_val=""):
+    lok_s = str(lok_val or "").strip()
+    if lok_s and lok_s.upper() not in {"NAN", "TIADA", "CHERAS", "WP KUALA LUMPUR", "WILAYAH PERSEKUTUAN"}:
+        return clean_locality_display(lok_s)
+    work_s = str(work_val or "").strip()
+    if work_s and work_s.upper() not in {"NAN", "TIADA", "-"} and any(
+        k in work_s.upper() for k in ["SEKOLAH", "SK ", "SMK", "SJK", "TASKA", "TADIKA", "KOLEJ", "UNIVERSITI", "ASRAMA"]
+    ):
+        return clean_locality_display(work_s.split(",")[0])
+    addr_s = re.sub(r"\s+", " ", str(addr_val or "").strip().upper())
+    if not addr_s or addr_s == "NAN":
+        return "TIADA LOKALITI"
+    m_bldg = re.search(
+        r"\b((?:PPR|PANGSAPURI|FLAT|APARTMENT|KONDO|CONDO|RESIDENSI|RESIDENCE|TAMAN|TMN|KAMPUNG|KG\.?|BANDAR|DESA|SEKOLAH|TASKA|TADIKA)\s+[A-Z0-9\s@/\.\-]{3,38})",
+        addr_s,
+    )
+    if m_bldg:
+        cand = re.split(r",|\b(?:5\d{4}|KUALA LUMPUR|WPKL)\b", m_bldg.group(1))[0].strip(" ,.-")
+        if len(cand) >= 4:
+            return clean_locality_display(cand)
+    parts = [p.strip() for p in addr_s.split(",") if len(p.strip()) >= 4]
+    if len(parts) >= 2:
+        return clean_locality_display(parts[1])
+    return clean_locality_display(addr_s[:45])
+
+
+def standardize_enotis_df(df_raw, source_tag="ENOTIS"):
+    df = df_raw.copy()
+    df.columns = [str(c).strip() for c in df.columns]
+
+    n_rows = len(df)
+    notif_col = "Notifikasi no" if "Notifikasi no" in df.columns else ("Notifikasi No" if "Notifikasi No" in df.columns else None)
+    notif_id = df[notif_col].astype(str).str.strip().str.replace(".0", "", regex=False) if notif_col else pd.Series([f"EN-{i}" for i in range(n_rows)])
+
+    diag_s = df["Diagnosis"] if "Diagnosis" in df.columns else pd.Series([""] * n_rows)
+    subdiag_s = df["Sub Diagnosis"] if "Sub Diagnosis" in df.columns else pd.Series([""] * n_rows)
+    mapped = [normalize_disease_and_subunit(d, sd) for d, sd in zip(diag_s, subdiag_s)]
+
+    tkh_input = parse_mixed_date_series(df["Tkh Input Notifikasi"]) if "Tkh Input Notifikasi" in df.columns else pd.Series([pd.NaT] * n_rows)
+    tkh_notif = parse_mixed_date_series(df["Tkh Notifikasi"]) if "Tkh Notifikasi" in df.columns else tkh_input
+    tkh_diag = parse_mixed_date_series(df["Tarikh Diagnosis"]) if "Tarikh Diagnosis" in df.columns else pd.Series([pd.NaT] * n_rows)
+    tkh_onset = parse_mixed_date_series(df["Tarikh Onset"]) if "Tarikh Onset" in df.columns else pd.Series([pd.NaT] * n_rows)
+    tkh_daf_kes = parse_mixed_date_series(df["Tkh Daftar"]) if "Tkh Daftar" in df.columns else pd.Series([pd.NaT] * n_rows)
+    tkh_daf_not = parse_mixed_date_series(df["Tkh Daftar Notifikasi"]) if "Tkh Daftar Notifikasi" in df.columns else pd.Series([pd.NaT] * n_rows)
+    tkh_batal = parse_mixed_date_series(df["Tarikh Batal"]).dt.normalize() if "Tarikh Batal" in df.columns else pd.Series([pd.NaT] * n_rows)
+    tkh_klas = parse_mixed_date_series(df["Tarikh Klasifikasi"]).dt.normalize() if "Tarikh Klasifikasi" in df.columns else pd.Series([pd.NaT] * n_rows)
+    tkh_lab1_res = parse_mixed_date_series(df["Lab Test Tkh Keputusan Pertama"]) if "Lab Test Tkh Keputusan Pertama" in df.columns else pd.Series([pd.NaT] * n_rows)
+    tkh_lab1_smp = parse_mixed_date_series(df["Lab Test Tkh Sample Diambil Pertama"]) if "Lab Test Tkh Sample Diambil Pertama" in df.columns else pd.Series([pd.NaT] * n_rows)
+
+    status_norm = [normalize_case_status(v) for v in (df["Notifikasi Status"] if "Notifikasi Status" in df.columns else ["DAFTAR NOTIFIKASI"] * n_rows)]
+
+    # Tarikh tindakan muktamad (Daftar Kes atau Abai) dan tarikh tindakan awal (termasuk Daftar Notifikasi)
+    tkh_final_act = tkh_daf_kes.fillna(tkh_batal).fillna(tkh_klas)
+    tkh_first_act = pd.concat([tkh_daf_not, tkh_daf_kes, tkh_batal, tkh_klas], axis=1).min(axis=1)
+
+    me_in = pd.to_numeric(df.get("Epid Minggu (Tkh Input Notifikasi)", pd.Series([np.nan] * n_rows)), errors="coerce")
+    yr_in = pd.to_numeric(df.get("Epid Tahun (Tkh Input Notifikasi)", pd.Series([np.nan] * n_rows)), errors="coerce")
+    me_daf = pd.to_numeric(df.get("Epid Minggu (Tkh Daftar)", pd.Series([np.nan] * n_rows)), errors="coerce")
+    yr_daf = pd.to_numeric(df.get("Epid Tahun (Tkh Daftar)", pd.Series([np.nan] * n_rows)), errors="coerce")
+    me_ons = pd.to_numeric(df.get("Epid Minggu (Tkh Onset)", pd.Series([np.nan] * n_rows)), errors="coerce")
+
+    ref_dt = tkh_input.fillna(tkh_notif).fillna(tkh_daf_kes)
+    yr_final = yr_in.fillna(yr_daf).fillna(ref_dt.dt.year)
+    me_final = me_in.fillna(me_daf).fillna(ref_dt.dt.isocalendar().week.astype(float))
+
+    addr_col = df["Alamat semasa/kejadian"] if "Alamat semasa/kejadian" in df.columns else pd.Series([""] * n_rows)
+    lok_col = df["Lokaliti"] if "Lokaliti" in df.columns else pd.Series([""] * n_rows)
+    work_col = df["Alamat Pekerjaan/Institusi/dll"] if "Alamat Pekerjaan/Institusi/dll" in df.columns else pd.Series([""] * n_rows)
+    lok_clean = [extract_premise_or_locality(l, a, w) for l, a, w in zip(lok_col, addr_col, work_col)]
+
+    fac_col = df["Kemudahan Kesihatan"] if "Kemudahan Kesihatan" in df.columns else pd.Series(["TIDAK DINYATAKAN"] * n_rows)
+    jfac_col = df["Jenis (Kemudahan Kesihatan)"] if "Jenis (Kemudahan Kesihatan)" in df.columns else pd.Series([""] * n_rows)
+    sektor_col = [classify_facility_sector(j, f) for j, f in zip(jfac_col, fac_col)]
+
+    klas_kej = df["Klasifikasi Kejadian"].fillna("Single/Sporadic").astype(str) if "Klasifikasi Kejadian" in df.columns else pd.Series(["Single/Sporadic"] * n_rows)
+    jenis_kes = ["Wabak" if ("WABAK" in k.upper() or "KLUSTER" in k.upper()) else "Sporadik" for k in klas_kej]
+
+    out = pd.DataFrame({
+        "Record_ID": notif_id,
+        "Sumber_Fail": source_tag,
+        "Saluran_Notifikasi": df["Cara Notifikasi"].fillna("E-NOTIS").astype(str) if "Cara Notifikasi" in df.columns else "E-NOTIS",
+        "Penyakit": [m[0] for m in mapped],
+        "Sub_Diagnosis": subdiag_s.fillna("-").astype(str).str.strip(),
+        "Sub_Unit": [m[1] for m in mapped],
+        "SLA_Jam": [m[2] for m in mapped],
+        "IP_Wabak_Hari": [m[3] for m in mapped],
+        "High_Priority": [m[4] for m in mapped],
+        "Status_Kes": status_norm,
+        "Jenis_Kes": jenis_kes,
+        "Tkh_Input": tkh_input.fillna(tkh_notif),
+        "Tkh_Notifikasi": tkh_notif.fillna(tkh_input),
+        "Tkh_Diagnosis": tkh_diag,
+        "Tkh_Onset": tkh_onset,
+        "Tkh_Daftar_Notif": tkh_daf_not,
+        "Tkh_Daftar_Kes": tkh_daf_kes,
+        "Tkh_Tindakan_Awal": tkh_first_act,
+        "Tkh_Tindakan_Akhir": tkh_final_act,
+        "Tkh_Sampel_1": tkh_lab1_smp,
+        "Tkh_Keputusan_1": tkh_lab1_res,
+        "Ujian_Makmal_1": df["Lab Test Pertama"].fillna("-").astype(str).str.strip() if "Lab Test Pertama" in df.columns else "-",
+        "Keputusan_Makmal_1": df["Lab Test Status Pertama"].fillna("-").astype(str).str.strip() if "Lab Test Status Pertama" in df.columns else "-",
+        "Ujian_Makmal_2": df["Lab Test Kedua"].fillna("-").astype(str).str.strip() if "Lab Test Kedua" in df.columns else "-",
+        "Keputusan_Makmal_2": df["Lab Test Status Kedua"].fillna("-").astype(str).str.strip() if "Lab Test Status Kedua" in df.columns else "-",
+        "Epid_Tahun": yr_final,
+        "Epid_Minggu": me_final,
+        "Epid_Minggu_Daftar": me_daf.fillna(me_final),
+        "Epid_Minggu_Onset": me_ons,
+        "Nama_Pesakit": df["Nama Pesakit"].fillna("").astype(str).str.strip() if "Nama Pesakit" in df.columns else "",
+        "No_KP": df["No Pengenalan/No Dokumen Perjalanan Pesakit"].fillna("").astype(str).str.strip() if "No Pengenalan/No Dokumen Perjalanan Pesakit" in df.columns else "",
+        "Umur": pd.to_numeric(df["Umur (Tahun)"], errors="coerce") if "Umur (Tahun)" in df.columns else np.nan,
+        "Jantina": df["Jantina"].fillna("-").astype(str).str.strip() if "Jantina" in df.columns else "-",
+        "Kewarganegaraan": df["Status Kewarganegaraan"].fillna("-").astype(str).str.strip() if "Status Kewarganegaraan" in df.columns else "-",
+        "Status_Pesakit": df["Status Pesakit"].fillna("Hidup").astype(str).str.strip() if "Status Pesakit" in df.columns else "Hidup",
+        "Alamat": addr_col.fillna("-").astype(str).str.strip(),
+        "Lokaliti": lok_clean,
+        "Parlimen": df["Mukim/Zon"].fillna("-").astype(str).str.strip() if "Mukim/Zon" in df.columns else "-",
+        "Institusi_Kerja": work_col.fillna("-").astype(str).str.strip(),
+        "Fasiliti_Pemberitahu": fac_col.fillna("TIDAK DINYATAKAN").astype(str).str.strip(),
+        "Jenis_Fasiliti": jfac_col.fillna("-").astype(str).str.strip(),
+        "Sektor_Fasiliti": sektor_col,
+        "Pegawai_Penyiasat": df["Disemak Oleh"].fillna(df.get("Diubah Oleh", "-")).fillna("-").astype(str).str.strip() if "Disemak Oleh" in df.columns else "-",
+        "Lat": pd.to_numeric(df["Latitude (WGS)"], errors="coerce") if "Latitude (WGS)" in df.columns else np.nan,
+        "Lng": pd.to_numeric(df["Longitude (WGS)"], errors="coerce") if "Longitude (WGS)" in df.columns else np.nan,
+        "Sebab_Abai": df["Sebab-sebab Batal/Abai"].fillna("-").astype(str).str.strip() if "Sebab-sebab Batal/Abai" in df.columns else "-",
+        "Komen_Siasatan": df["Komen"].fillna("").astype(str).str.strip() if "Komen" in df.columns else "",
+    })
+    return out
+
+
+def parse_local_cdc_workbook(raw_bytes, source_name="Local_CDC"):
+    xls = pd.ExcelFile(io.BytesIO(raw_bytes))
+    sheets = xls.sheet_names
+    local_cases_list = []
+
+    subunit_sheet_specs = [
+        ("SURVELAN", 1, "SURVELAN"),
+        ("FWBD", 1, "FWBD"),
+        ("ZOONOSIS", 0, "HFMD & ZOONOSIS"),
+        ("VPD", 1, "VPD"),
+    ]
+
+    for sh_name, skip_n, default_su in subunit_sheet_specs:
+        if sh_name not in sheets:
+            continue
+        df_s = pd.read_excel(xls, sheet_name=sh_name, skiprows=skip_n)
+        df_s.columns = [re.sub(r"\s+", " ", str(c).strip().upper()) for c in df_s.columns]
+
+        diag_col = next((c for c in df_s.columns if c in {"DIAGNOSA", "JENIS KES", "JENIS PENYAKIT"}), None)
+        name_col = next((c for c in df_s.columns if "NAMA KES" in c), None)
+        if not diag_col or not name_col:
+            continue
+
+        df_s = df_s.dropna(subset=[diag_col, name_col], how="all").copy()
+        df_s = df_s[df_s[diag_col].astype(str).str.strip().str.upper() != diag_col].copy()
+        if df_s.empty:
+            continue
+
+        n_r = len(df_s)
+        st_col = next((c for c in df_s.columns if c in {"STATUS TINDAKAN", "STATUS NOTIFIKASI", "STATUS KES"}), None)
+        vital_col = "STATUS KES.1" if "STATUS KES.1" in df_s.columns else (
+            "STATUS KES" if ("STATUS KES" in df_s.columns and st_col != "STATUS KES") else None
+        )
+        ic_col = next((c for c in df_s.columns if "KAD PENGENALAN" in c), None)
+        addr_col = next((c for c in df_s.columns if c == "ALAMAT"), None)
+        premis_col = next((c for c in df_s.columns if "NAMA PREMIS" in c), None)
+        lok_col = next((c for c in df_s.columns if c == "LOKALITI"), None)
+        work_col = next((c for c in df_s.columns if "INSTITUSI" in c or "PEKERJAAN" in c or "PERKERJAAN" in c), None)
+        io_col = next((c for c in df_s.columns if "PEGAWAI PENYIASAT" in c), None)
+        sumber_col = next((c for c in df_s.columns if "SUMBER NOTIFIKASI" in c), None)
+        kat_col = next((c for c in df_s.columns if c in {"KATEGORI KES", "KLASIFIKASI KES"}), None)
+        fac_col = next((c for c in df_s.columns if "MAKLUMAT KEMUDAHAN KESIHATAN" in c or "MAKLUMAT PEMBERITAHU" in c), None)
+        jfac_col = next((c for c in df_s.columns if "JENIS KEMUDAHAN KESIHATAN" in c), None)
+        t_in_col = next((c for c in df_s.columns if "TARIKH INPUT" in c), None)
+        t_rec_col = next((c for c in df_s.columns if "TARIKH TERIMA" in c), None)
+        t_diag_col = next((c for c in df_s.columns if "TARIKH DIAGNOSA" in c), None)
+        t_act_col = next((c for c in df_s.columns if "TARIKH TINDAKAN" in c), None)
+        t_ons_col = next((c for c in df_s.columns if "TARIKH ONSET" in c), None)
+        t_res_col = next((c for c in df_s.columns if "TARIKH KEPUTUSAN" in c), None)
+        u_mak_col = next((c for c in df_s.columns if "JENIS UJIAN MAKMAL" in c), None)
+        k_mak_col = next((c for c in df_s.columns if c == "KEPUTUSAN"), None)
+
+        mapped = [normalize_disease_and_subunit(d, "", default_su) for d in df_s[diag_col]]
+        tkh_in = parse_mixed_date_series(df_s[t_in_col]) if t_in_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
+        tkh_rc = parse_mixed_date_series(df_s[t_rec_col]) if t_rec_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
+        tkh_in = tkh_in.fillna(tkh_rc)
+        tkh_dg = parse_mixed_date_series(df_s[t_diag_col]) if t_diag_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
+        tkh_ac = parse_mixed_date_series(df_s[t_act_col]) if t_act_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
+        tkh_on = parse_mixed_date_series(df_s[t_ons_col]) if t_ons_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
+        tkh_rs = parse_mixed_date_series(df_s[t_res_col]) if t_res_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
+
+        me_raw = df_s["ME"].astype(str).str.extract(r"(\d+)")[0] if "ME" in df_s.columns else pd.Series([np.nan] * n_r, index=df_s.index)
+        me_num = pd.to_numeric(me_raw, errors="coerce").fillna(tkh_in.dt.isocalendar().week.astype(float))
+        me_daf_raw = df_s["ME DAFTAR KES"].astype(str).str.extract(r"(\d+)")[0] if "ME DAFTAR KES" in df_s.columns else pd.Series([np.nan] * n_r, index=df_s.index)
+        me_daf_num = pd.to_numeric(me_daf_raw, errors="coerce").fillna(me_num)
+        yr_num = tkh_in.fillna(tkh_ac).fillna(tkh_on).dt.year.fillna(2026)
+
+        st_vals = [normalize_case_status(v) for v in (df_s[st_col] if st_col else ["DAFTAR KES"] * n_r)]
+        kat_vals = df_s[kat_col].fillna("SPORADIK").astype(str) if kat_col else pd.Series(["SPORADIK"] * n_r, index=df_s.index)
+        j_kes = ["Wabak" if ("WABAK" in str(k).upper() or "KLUSTER" in str(k).upper()) else "Sporadik" for k in kat_vals]
+
+        lok_src = df_s[premis_col] if premis_col else (df_s[lok_col] if lok_col else pd.Series([""] * n_r, index=df_s.index))
+        addr_s = df_s[addr_col].fillna("-") if addr_col else pd.Series(["-"] * n_r, index=df_s.index)
+        work_s = df_s[work_col].fillna("-") if work_col else pd.Series(["-"] * n_r, index=df_s.index)
+        lok_clean = [extract_premise_or_locality(l, a, w) for l, a, w in zip(lok_src, addr_s, work_s)]
+
+        fac_s = df_s[fac_col].fillna("TIDAK DINYATAKAN").astype(str).str.strip() if fac_col else pd.Series(["TIDAK DINYATAKAN"] * n_r, index=df_s.index)
+        jfac_s = df_s[jfac_col].fillna("-").astype(str).str.strip() if jfac_col else pd.Series(["-"] * n_r, index=df_s.index)
+        sektor_s = [classify_facility_sector(j, f) for j, f in zip(jfac_s, fac_s)]
+
+        umur_raw = df_s["UMUR"].astype(str).str.extract(r"(\d+)")[0] if "UMUR" in df_s.columns else pd.Series([np.nan] * n_r, index=df_s.index)
+
+        sub_out = pd.DataFrame({
+            "Record_ID": [f"LOC-{sh_name[:3]}-{i+1}" for i in range(n_r)],
+            "Sumber_Fail": f"INHOUSE ({sh_name})",
+            "Saluran_Notifikasi": df_s[sumber_col].fillna("INHOUSE").astype(str).str.strip().str.upper() if sumber_col else "INHOUSE",
+            "Penyakit": [m[0] for m in mapped],
+            "Sub_Diagnosis": "-",
+            "Sub_Unit": [m[1] for m in mapped],
+            "SLA_Jam": [m[2] for m in mapped],
+            "IP_Wabak_Hari": [m[3] for m in mapped],
+            "High_Priority": [m[4] for m in mapped],
+            "Status_Kes": st_vals,
+            "Jenis_Kes": j_kes,
+            "Tkh_Input": tkh_in.values,
+            "Tkh_Notifikasi": tkh_in.values,
+            "Tkh_Diagnosis": tkh_dg.values,
+            "Tkh_Onset": tkh_on.values,
+            "Tkh_Daftar_Notif": tkh_ac.values,
+            "Tkh_Daftar_Kes": [a if s == "DAFTAR KES" else pd.NaT for a, s in zip(tkh_ac, st_vals)],
+            "Tkh_Tindakan_Awal": tkh_ac.values,
+            "Tkh_Tindakan_Akhir": [a if s in {"DAFTAR KES", "ABAI", "PINDAH"} else pd.NaT for a, s in zip(tkh_ac, st_vals)],
+            "Tkh_Sampel_1": pd.NaT,
+            "Tkh_Keputusan_1": tkh_rs.values,
+            "Ujian_Makmal_1": df_s[u_mak_col].fillna("-").astype(str).str.strip().values if u_mak_col else "-",
+            "Keputusan_Makmal_1": df_s[k_mak_col].fillna("-").astype(str).str.strip().values if k_mak_col else "-",
+            "Ujian_Makmal_2": "-",
+            "Keputusan_Makmal_2": "-",
+            "Epid_Tahun": yr_num.values,
+            "Epid_Minggu": me_num.values,
+            "Epid_Minggu_Daftar": me_daf_num.values,
+            "Epid_Minggu_Onset": tkh_on.dt.isocalendar().week.astype(float).values,
+            "Nama_Pesakit": df_s[name_col].fillna("").astype(str).str.strip().values,
+            "No_KP": df_s[ic_col].fillna("").astype(str).str.strip().values if ic_col else "",
+            "Umur": pd.to_numeric(umur_raw, errors="coerce").values,
+            "Jantina": df_s["JANTINA"].fillna("-").astype(str).str.strip().values if "JANTINA" in df_s.columns else "-",
+            "Kewarganegaraan": df_s[next((c for c in df_s.columns if "WARGA" in c), "")].fillna("-").astype(str).str.strip().values if any("WARGA" in c for c in df_s.columns) else "-",
+            "Status_Pesakit": df_s[vital_col].fillna("HIDUP").astype(str).str.strip().values if vital_col else "HIDUP",
+            "Alamat": addr_s.astype(str).str.strip().values,
+            "Lokaliti": lok_clean,
+            "Parlimen": "-",
+            "Institusi_Kerja": work_s.astype(str).str.strip().values,
+            "Fasiliti_Pemberitahu": fac_s.values,
+            "Jenis_Fasiliti": jfac_s.values,
+            "Sektor_Fasiliti": sektor_s,
+            "Pegawai_Penyiasat": df_s[io_col].fillna("-").astype(str).str.strip().values if io_col else "-",
+            "Lat": np.nan,
+            "Lng": np.nan,
+            "Sebab_Abai": "-",
+            "Komen_Siasatan": df_s["KOMEN"].fillna("").astype(str).str.strip().values if "KOMEN" in df_s.columns else "",
+        })
+        local_cases_list.append(sub_out)
+
+    # Semak DASHBOARD-BAT untuk notifikasi harian terkini yang belum masuk helaian sub-unit
+    if "DASHBOARD-BAT" in sheets:
+        df_bat = pd.read_excel(xls, sheet_name="DASHBOARD-BAT", skiprows=1)
+        if len(df_bat.columns) >= 6:
+            df_bat = df_bat.iloc[:, :6].copy()
+            df_bat.columns = ["BIL", "NAMA", "IC", "JENIS_KES", "IO", "TKH_INPUT"]
+            df_bat = df_bat[df_bat["NAMA"].notna() & (df_bat["NAMA"].astype(str).str.upper() != "NAMA KES")].copy()
+            if not df_bat.empty:
+                mapped_b = [normalize_disease_and_subunit(d) for d in df_bat["JENIS_KES"]]
+                t_b = parse_mixed_date_series(df_bat["TKH_INPUT"])
+                bat_df = pd.DataFrame({
+                    "Record_ID": [f"BAT-{i+1}" for i in range(len(df_bat))],
+                    "Sumber_Fail": "INHOUSE (BAT)",
+                    "Saluran_Notifikasi": "E-NOTIS (BAT)",
+                    "Penyakit": [m[0] for m in mapped_b],
+                    "Sub_Diagnosis": "-",
+                    "Sub_Unit": [m[1] for m in mapped_b],
+                    "SLA_Jam": [m[2] for m in mapped_b],
+                    "IP_Wabak_Hari": [m[3] for m in mapped_b],
+                    "High_Priority": [m[4] for m in mapped_b],
+                    "Status_Kes": "BELUM AMBIL TINDAKAN",
+                    "Jenis_Kes": "Sporadik",
+                    "Tkh_Input": t_b.values,
+                    "Tkh_Notifikasi": t_b.values,
+                    "Tkh_Diagnosis": pd.NaT,
+                    "Tkh_Onset": pd.NaT,
+                    "Tkh_Daftar_Notif": pd.NaT,
+                    "Tkh_Daftar_Kes": pd.NaT,
+                    "Tkh_Tindakan_Awal": pd.NaT,
+                    "Tkh_Tindakan_Akhir": pd.NaT,
+                    "Tkh_Sampel_1": pd.NaT,
+                    "Tkh_Keputusan_1": pd.NaT,
+                    "Ujian_Makmal_1": "-",
+                    "Keputusan_Makmal_1": "-",
+                    "Ujian_Makmal_2": "-",
+                    "Keputusan_Makmal_2": "-",
+                    "Epid_Tahun": t_b.dt.year.fillna(2026).values,
+                    "Epid_Minggu": t_b.dt.isocalendar().week.astype(float).values,
+                    "Epid_Minggu_Daftar": np.nan,
+                    "Epid_Minggu_Onset": np.nan,
+                    "Nama_Pesakit": df_bat["NAMA"].astype(str).str.strip().values,
+                    "No_KP": df_bat["IC"].fillna("").astype(str).str.strip().values,
+                    "Umur": np.nan,
+                    "Jantina": "-",
+                    "Kewarganegaraan": "-",
+                    "Status_Pesakit": "HIDUP",
+                    "Alamat": "-",
+                    "Lokaliti": "DALAM SIASATAN (BAT)",
+                    "Parlimen": "-",
+                    "Institusi_Kerja": "-",
+                    "Fasiliti_Pemberitahu": "DALAM SEMAKAN",
+                    "Jenis_Fasiliti": "-",
+                    "Sektor_Fasiliti": "LAIN-LAIN",
+                    "Pegawai_Penyiasat": df_bat["IO"].fillna("-").astype(str).str.strip().values,
+                    "Lat": np.nan,
+                    "Lng": np.nan,
+                    "Sebab_Abai": "-",
+                    "Komen_Siasatan": "Senarai BAT Harian",
+                })
+                local_cases_list.append(bat_df)
+
+    df_local_cases = pd.concat(local_cases_list, ignore_index=True) if local_cases_list else pd.DataFrame()
+
+    # Ekstrak LAPORAN WABAK (106+ rekod wabak rasmi PKC)
+    df_outbreaks = pd.DataFrame()
+    if "LAPORAN WABAK" in sheets:
+        df_lw = pd.read_excel(xls, sheet_name="LAPORAN WABAK", skiprows=5)
+        df_lw.columns = [str(c).strip() for c in df_lw.columns]
+        if "NO RUJUKAN WABAK" in df_lw.columns:
+            df_lw = df_lw[df_lw["NO RUJUKAN WABAK"].notna()].copy()
+            df_lw = df_lw[~df_lw["NO RUJUKAN WABAK"].astype(str).str.upper().str.contains("NO RUJUKAN|MINGGU EPID|BIL WABAK")].copy()
+            if not df_lw.empty:
+                mapped_w = [normalize_disease_and_subunit(w, fd) for w, fd in zip(df_lw.get("JENIS WABAK", ""), df_lw.get("FINAL DIAGNOSA", ""))]
+                t_kej = parse_mixed_date_series(df_lw.get("TARIKH KEJADIAN"))
+                t_ons_last = parse_mixed_date_series(df_lw.get("ONSET TERAKHIR"))
+                t_tamat = parse_mixed_date_series(df_lw.get("TARIKH TAMAT WABAK"))
+                due_u6 = parse_mixed_date_series(df_lw.iloc[:, 17]) if df_lw.shape[1] > 17 else (t_tamat + pd.Timedelta(days=10))
+                due_jkn = parse_mixed_date_series(df_lw.iloc[:, 18]) if df_lw.shape[1] > 18 else (t_tamat + pd.Timedelta(days=25))
+                due_kkm = parse_mixed_date_series(df_lw.iloc[:, 19]) if df_lw.shape[1] > 19 else (t_tamat + pd.Timedelta(days=30))
+                st_lap_raw = df_lw.iloc[:, 20].fillna("BELUM").astype(str).str.strip().str.upper() if df_lw.shape[1] > 20 else pd.Series(["BELUM"] * len(df_lw), index=df_lw.index)
+                t_upload = parse_mixed_date_series(df_lw.iloc[:, 21]) if df_lw.shape[1] > 21 else pd.Series([pd.NaT] * len(df_lw), index=df_lw.index)
+                st_wbk_raw = df_lw.iloc[:, 23].fillna("").astype(str).str.strip().str.upper() if df_lw.shape[1] > 23 else pd.Series([""] * len(df_lw), index=df_lw.index)
+
+                me_w = pd.to_numeric(df_lw["ME WABAK"].astype(str).str.extract(r"(\d+)")[0], errors="coerce") if "ME WABAK" in df_lw.columns else t_kej.dt.isocalendar().week.astype(float)
+                bil_kes_w = pd.to_numeric(df_lw.get("BIL KES"), errors="coerce").fillna(1).astype(int)
+                terdedah_w = pd.to_numeric(df_lw.get("JUMLAH YANG TERDEDAH"), errors="coerce")
+                ar_raw = pd.to_numeric(df_lw.get("ATTACK RATE"), errors="coerce")
+                ar_pct = np.where(ar_raw.notna() & (ar_raw <= 1.0), ar_raw * 100.0, ar_raw)
+                calc_ar = np.where(terdedah_w > 0, (bil_kes_w / terdedah_w) * 100.0, np.nan)
+                ar_final = pd.Series(ar_pct, index=df_lw.index).fillna(pd.Series(calc_ar, index=df_lw.index))
+
+                lok_w = [
+                    clean_locality_display(l) if pd.notna(l) and str(l).strip() else f"LOKALITI {r}"
+                    for l, r in zip(df_lw.get("LOKASI/LOKALITI", ""), df_lw["NO RUJUKAN WABAK"].astype(str).str.strip())
+                ]
+
+                df_outbreaks = pd.DataFrame({
+                    "No_Rujukan": df_lw["NO RUJUKAN WABAK"].astype(str).str.strip().values,
+                    "Epid_Tahun": t_kej.fillna(t_tamat).dt.year.fillna(2026).astype(int).values,
+                    "ME_Wabak": me_w.fillna(1).astype(int).values,
+                    "Penyakit": [m[0] for m in mapped_w],
+                    "Sub_Unit": [m[1] for m in mapped_w],
+                    "IP_Wabak_Hari": [m[3] for m in mapped_w],
+                    "High_Priority": [m[4] for m in mapped_w],
+                    "Final_Diagnosa": df_lw.get("FINAL DIAGNOSA", pd.Series(["-"] * len(df_lw))).fillna("-").astype(str).str.strip().values,
+                    "Pegawai_Penyiasat": df_lw.get("PEGAWAI PENYIASAT", pd.Series(["-"] * len(df_lw))).fillna("-").astype(str).str.strip().values,
+                    "Tkh_Kejadian": t_kej.values,
+                    "Tkh_Onset_Akhir": t_ons_last.values,
+                    "Tkh_Tamat": t_tamat.values,
+                    "Lokaliti": lok_w,
+                    "Jenis_Premis": df_lw.get("JENIS FASILITI", pd.Series(["LAIN-LAIN"] * len(df_lw))).fillna("LAIN-LAIN").astype(str).str.strip().str.upper().values,
+                    "Penutupan": df_lw.get("PENUTUPAN", pd.Series(["TIDAK"] * len(df_lw))).fillna("TIDAK").astype(str).str.strip().str.upper().values,
+                    "Terdedah": terdedah_w.values,
+                    "Bil_Kes": bil_kes_w.values,
+                    "Attack_Rate_Pct": np.round(ar_final.values, 2),
+                    "Due_U6": due_u6.values,
+                    "Due_JKN": due_jkn.values,
+                    "Due_KKM": due_kkm.values,
+                    "Status_Laporan": ["SELESAI" if "SELESAI" in s else "BELUM" for s in st_lap_raw],
+                    "Tkh_Upload_Laporan": t_upload.values,
+                    "Status_Wabak": ["AKTIF" if "AKTIF" in s else "TAMAT" for s in st_wbk_raw],
+                })
+
+    # Ekstrak Penutupan Premis Akta 342
+    df_closures = pd.DataFrame()
+    if "LINELISTING PENUTUPAN AKTA 342" in sheets:
+        df_342 = pd.read_excel(xls, sheet_name="LINELISTING PENUTUPAN AKTA 342", skiprows=3)
+        df_342.columns = [str(c).strip().upper() for c in df_342.columns]
+        if "MINGGU EPID" in df_342.columns:
+            df_closures = df_342[df_342["MINGGU EPID"].notna()].copy().reset_index(drop=True)
+
+    # Ekstrak Penguatkuasaan Klinik Seksyen 10(2) Akta 342
+    df_enf = pd.DataFrame()
+    if "LINELISTING - KESALAHAN AKTA 34" in sheets:
+        df_k34 = pd.read_excel(xls, sheet_name="LINELISTING - KESALAHAN AKTA 34")
+        df_k34.columns = [str(c).strip().upper() for c in df_k34.columns]
+        if "NAMA KLINIK" in df_k34.columns:
+            df_enf = df_k34[df_k34["NAMA KLINIK"].notna()].copy().reset_index(drop=True)
+
+    return {
+        "local_cases": df_local_cases,
+        "outbreaks": df_outbreaks,
+        "closures_342": df_closures,
+        "enforcement_342": df_enf,
+        "source_name": source_name,
+    }
+
+
+def read_any_surveillance_bytes(raw_bytes, file_name):
+    fname_low = file_name.lower()
+
+    def try_csv(b_data):
+        for enc in ["utf-8-sig", "utf-8", "cp1252", "latin1"]:
+            try:
+                tmp = pd.read_csv(io.BytesIO(b_data), encoding=enc, sep=None, engine="python")
+                if tmp is not None and len(tmp.columns) > 3:
+                    return tmp
+            except Exception:
+                continue
+        return None
+
+    if fname_low.endswith(".csv"):
+        df_c = try_csv(raw_bytes)
+        if df_c is not None:
+            return {"kind": "enotis", "df": standardize_enotis_df(df_c, file_name)}
+        raise ValueError(f"Fail CSV {file_name} tidak dapat dibaca.")
+
+    try:
+        xls_probe = pd.ExcelFile(io.BytesIO(raw_bytes))
+        sh_names = xls_probe.sheet_names
+        if any(s in sh_names for s in ["LAPORAN WABAK", "SURVELAN", "ZOONOSIS", "FWBD", "VPD"]):
+            return {"kind": "local_bundle", "bundle": parse_local_cdc_workbook(raw_bytes, file_name)}
+        df_e = pd.read_excel(xls_probe, sheet_name=sh_names[0])
+        return {"kind": "enotis", "df": standardize_enotis_df(df_e, file_name)}
+    except Exception:
+        df_fallback = try_csv(raw_bytes)
+        if df_fallback is not None:
+            return {"kind": "enotis", "df": standardize_enotis_df(df_fallback, file_name)}
+        html_tbls = pd.read_html(io.BytesIO(raw_bytes))
+        if html_tbls:
+            return {"kind": "enotis", "df": standardize_enotis_df(html_tbls[0], file_name)}
+        raise ValueError(f"Format fail {file_name} tidak dikenali.")
+
+
+@st.cache_data(show_spinner="Memuatkan pangkalan data sejarah / tempatan...")
+def load_repo_baseline_files():
+    enotis_list, local_bundles, loaded_names = [], [], []
+    candidates = [
+        "data_sejarah.csv",
+        "data_sejarah.xlsx",
+        "data_sejarah.xls",
+        "historical_data.csv",
+        "historical_data.xlsx",
+    ]
+    for fn in candidates:
+        if os.path.exists(fn):
+            try:
+                with open(fn, "rb") as f:
+                    parsed = read_any_surveillance_bytes(f.read(), fn)
+                if parsed["kind"] == "enotis":
+                    enotis_list.append(parsed["df"])
+                else:
+                    local_bundles.append(parsed["bundle"])
+                loaded_names.append(fn)
+            except Exception:
+                continue
+    return enotis_list, local_bundles, loaded_names
+
+
+def build_unified_surveillance_dataset(enotis_dfs, local_bundles, fallback_today):
+    df_enotis = pd.concat(enotis_dfs, ignore_index=True) if enotis_dfs else pd.DataFrame()
+    if not df_enotis.empty:
+        df_enotis = df_enotis.drop_duplicates(subset=["Record_ID"], keep="last").reset_index(drop=True)
+
+    local_case_dfs = [b["local_cases"] for b in local_bundles if not b["local_cases"].empty]
+    df_local = pd.concat(local_case_dfs, ignore_index=True) if local_case_dfs else pd.DataFrame()
+
+    if not df_enotis.empty and not df_local.empty:
+        df_enotis["_ic_key"] = df_enotis["No_KP"].astype(str).str.replace(r"[^A-Z0-9]", "", regex=True)
+        df_enotis["_nm_key"] = df_enotis["Nama_Pesakit"].astype(str).str.upper().str.strip()
+        df_local["_ic_key"] = df_local["No_KP"].astype(str).str.replace(r"[^A-Z0-9]", "", regex=True)
+        df_local["_nm_key"] = df_local["Nama_Pesakit"].astype(str).str.upper().str.strip()
+
+        # Perkaya rekod ENOTIS dengan Pegawai Penyiasat (IO) & Lokaliti/Premis daripada buku kerja tempatan
+        loc_valid_ic = df_local[df_local["_ic_key"].str.len() >= 6].drop_duplicates(subset=["_ic_key", "Penyakit"], keep="last")
+        io_map_ic = loc_valid_ic.set_index(["_ic_key", "Penyakit"])["Pegawai_Penyiasat"].to_dict()
+        lok_map_ic = loc_valid_ic.set_index(["_ic_key", "Penyakit"])["Lokaliti"].to_dict()
+
+        e_keys_ic = set(zip(df_enotis["_ic_key"], df_enotis["Penyakit"]))
+        e_keys_nm = set(zip(df_enotis["_nm_key"], df_enotis["Penyakit"]))
+
+        new_ios, new_loks = [], []
+        for _, r in df_enotis.iterrows():
+            k_ic = (r["_ic_key"], r["Penyakit"])
+            io_v = io_map_ic.get(k_ic, r["Pegawai_Penyiasat"])
+            lk_v = lok_map_ic.get(k_ic, r["Lokaliti"])
+            new_ios.append(io_v if (io_v and io_v != "-") else r["Pegawai_Penyiasat"])
+            new_loks.append(lk_v if (r["Lokaliti"] == "TIADA LOKALITI" and lk_v and lk_v != "TIADA LOKALITI") else r["Lokaliti"])
+        df_enotis["Pegawai_Penyiasat"] = new_ios
+        df_enotis["Lokaliti"] = new_loks
+
+        # Tambah hanya kes In-House yang tiada dalam ENOTIS (cth: Influenza Email, Chicken Pox Email, Kes Pindah, BAT baharu)
+        keep_mask = []
+        for _, lr in df_local.iterrows():
+            matched_ic = (len(lr["_ic_key"]) >= 6) and ((lr["_ic_key"], lr["Penyakit"]) in e_keys_ic)
+            matched_nm = (len(lr["_nm_key"]) >= 4) and ((lr["_nm_key"], lr["Penyakit"]) in e_keys_nm)
+            keep_mask.append(not (matched_ic or matched_nm))
+
+        df_local_unique = df_local[keep_mask].copy()
+        df_cases = pd.concat(
+            [df_enotis.drop(columns=["_ic_key", "_nm_key"]), df_local_unique.drop(columns=["_ic_key", "_nm_key"])],
+            ignore_index=True,
+        )
+    elif not df_enotis.empty:
+        df_cases = df_enotis.copy()
+    else:
+        df_cases = df_local.copy()
+
+    # Gabungkan jadual Wabak, Penutupan Akta 342 & Penguatkuasaan
+    ob_dfs = [b["outbreaks"] for b in local_bundles if not b["outbreaks"].empty]
+    df_outbreaks = pd.concat(ob_dfs, ignore_index=True).drop_duplicates(subset=["No_Rujukan"], keep="last").reset_index(drop=True) if ob_dfs else pd.DataFrame()
+
+    cl_dfs = [b["closures_342"] for b in local_bundles if not b["closures_342"].empty]
+    df_closures = pd.concat(cl_dfs, ignore_index=True) if cl_dfs else pd.DataFrame()
+
+    ef_dfs = [b["enforcement_342"] for b in local_bundles if not b["enforcement_342"].empty]
+    df_enforcement = pd.concat(ef_dfs, ignore_index=True) if ef_dfs else pd.DataFrame()
+
+    # Tentukan tarikh rujukan laporan (anchor date) mengikut rekod terkini dalam dataset
+    anchor_candidates = []
+    if not df_cases.empty:
+        for c in ["Tkh_Input", "Tkh_Notifikasi", "Tkh_Daftar_Kes"]:
+            if c in df_cases.columns and df_cases[c].notna().any():
+                anchor_candidates.append(df_cases[c].max().normalize())
+    if not df_outbreaks.empty and df_outbreaks["Tkh_Kejadian"].notna().any():
+        anchor_candidates.append(df_outbreaks["Tkh_Kejadian"].max().normalize())
+    anchor_date = max(anchor_candidates) if anchor_candidates else fallback_today
+
+    # Kira Hari Tindakan (Turnaround Hari & Status >72 Jam = Merah) bagi setiap kes
+    if not df_cases.empty:
+        end_ref = df_cases["Tkh_Tindakan_Akhir"].fillna(anchor_date)
+        start_ref = df_cases["Tkh_Input"].fillna(df_cases["Tkh_Notifikasi"])
+        hari_tindakan = (end_ref.dt.normalize() - start_ref.dt.normalize()).dt.days.clip(lower=0)
+        df_cases["Hari_Tindakan"] = hari_tindakan.fillna(0).astype(int)
+        sla_hari = np.ceil(df_cases["SLA_Jam"] / 24.0).astype(int)
+        df_cases["Lewat_72Jam"] = df_cases["Hari_Tindakan"] > 3
+        df_cases["Lewat_SLA_POA"] = df_cases["Hari_Tindakan"] > sla_hari
+
+    return df_cases, df_outbreaks, df_closures, df_enforcement, anchor_date
+
+
+# =========================================================
+# KOMPONEN UI LIQUID-GLASS, SENARAI NAMA KES, RADAR RISIKO & PNG WHATSAPP
+# =========================================================
+def render_ai_conclusion_box(title, body_html):
+    return (
+        f'<div class="ai-conclusion-box">'
+        f'<div class="ai-conclusion-title">📌 {html.escape(title)}</div>'
+        f"<div>{body_html}</div>"
+        f"</div>"
+    )
+
+
+def build_glass_kpi_html(
+    label,
+    value_str,
+    sub_str,
+    tooltip_title,
+    relevance_html,
+    formula_html,
+    current_calc_html,
+    accent_color="#0f172a",
+    extra_linelist_html="",
+):
+    extra_blk = f'<div class="tooltip-section" style="margin-top:8px;">{extra_linelist_html}</div>' if extra_linelist_html else ""
+    return (
+        f'<div class="metric-hover-card">'
+        f'<div class="metric-hover-label"><span>{html.escape(label)}</span><span class="metric-hover-badge">?</span></div>'
+        f'<div class="metric-hover-value" style="color:{accent_color};">{html.escape(str(value_str))}</div>'
+        f'<div class="metric-hover-sub">{sub_str}</div>'
+        f'<div class="metric-tooltip-bubble">'
+        f'<div class="tooltip-title">{tooltip_title}</div>'
+        f'<div class="tooltip-section"><b>Maksud & Relevansi:</b> {relevance_html}</div>'
+        f'<div class="tooltip-section"><b>Formula & Cara Kira:</b>'
+        f'<div class="tooltip-formula">{formula_html}</div></div>'
+        f'<div class="tooltip-current">{current_calc_html}</div>'
+        f"{extra_blk}"
+        f"</div>"
+        f"</div>"
+    )
+
+
+def build_graph_info_strip_html(
+    strip_title,
+    tooltip_title,
+    relevance_html,
+    formula_html,
+    current_calc_html,
+):
+    return (
+        f'<div class="ai-graph-info-strip">'
+        f"<span>{html.escape(strip_title)}</span>"
+        f'<span class="ai-card-pill">? Formula & Relevansi</span>'
+        f'<div class="ai-tooltip-bubble">'
+        f'<div class="tooltip-title">{tooltip_title}</div>'
+        f'<div class="tooltip-section"><b>Maksud & Relevansi:</b> {relevance_html}</div>'
+        f'<div class="tooltip-section"><b>Formula & Cara Kira:</b>'
+        f'<div class="tooltip-formula">{formula_html}</div></div>'
+        f'<div class="tooltip-current">{current_calc_html}</div>'
+        f"</div>"
+        f"</div>"
+    )
+
+
+def df_to_styled_html_table(df_in, badge_cols=None, red_if_gt3_col=None):
+    if df_in is None or df_in.empty:
+        return '<div style="padding:8px; font-size:0.84rem; opacity:0.8;">Tiada data tersedia untuk paparan ini.</div>'
+    badge_cols = badge_cols or {}
+    ths = "".join(f"<th>{html.escape(str(c))}</th>" for c in df_in.columns)
+    rows_html = []
+    for _, r in df_in.iterrows():
+        tds = []
+        for c in df_in.columns:
+            val = r[c]
+            val_str = "-" if pd.isna(val) else str(val)
+            if c == red_if_gt3_col and isinstance(val, (int, float, np.integer, np.floating)) and not pd.isna(val):
+                pill_cls = "sla-pill-red" if float(val) > 3 else "sla-pill-ok"
+                tds.append(f'<td style="text-align:center;"><span class="{pill_cls}">{int(val)} hari</span></td>')
+            elif c in badge_cols and val_str in badge_cols[c]:
+                bg, fg = badge_cols[c][val_str]
+                tds.append(
+                    f'<td style="text-align:center;"><span style="background:{bg};color:{fg};padding:2px 8px;border-radius:999px;font-weight:700;font-size:0.75rem;display:inline-block;">{html.escape(val_str)}</span></td>'
+                )
+            else:
+                align = (
+                    "right"
+                    if isinstance(val, (int, float, np.integer, np.floating)) and not pd.isna(val)
+                    else "left"
+                )
+                tds.append(f'<td style="text-align:{align};">{html.escape(val_str)}</td>')
+        rows_html.append(f"<tr>{''.join(tds)}</tr>")
+    return (
+        '<div style="overflow-x:auto;">'
+        f'<table class="ai-data-table"><thead><tr>{ths}</tr></thead><tbody>{"".join(rows_html)}</tbody></table>'
+        "</div>"
+    )
+
+
+def build_ai_hover_card_html(
+    zone_id,
+    card_title,
+    body_html,
+    tooltip_title,
+    relevance_html,
+    formula_html,
+    current_calc_html,
+    conclusion_html="",
+):
+    conc_block = f'<div class="ai-table-conclusion">{conclusion_html}</div>' if conclusion_html else ""
+    return (
+        f'<div class="ai-hover-card" data-ai-zone="{html.escape(zone_id)}">'
+        f'<div class="ai-card-header">'
+        f"<span>{html.escape(card_title)}</span>"
+        f'<span class="ai-card-pill">? Info & Formula</span>'
+        f"</div>"
+        f"{body_html}"
+        f"{conc_block}"
+        f'<div class="ai-tooltip-bubble">'
+        f'<div class="tooltip-title">{tooltip_title}</div>'
+        f'<div class="tooltip-section"><b>Maksud & Relevansi:</b> {relevance_html}</div>'
+        f'<div class="tooltip-section"><b>Formula & Cara Kira:</b>'
+        f'<div class="tooltip-formula">{formula_html}</div></div>'
+        f'<div class="tooltip-current">{current_calc_html}</div>'
+        f"</div>"
+        f"</div>"
+    )
+
+
+def build_scrollable_case_linelist_html(sub_df, privacy_on=True, list_title="Senarai Kes"):
+    if sub_df is None or sub_df.empty:
+        return "<div style='opacity:0.8;'>Tiada rekod kes dalam kategori ini.</div>"
+
+    sub_s = sub_df.sort_values(
+        by=["Lewat_72Jam", "Hari_Tindakan", "Tkh_Input"],
+        ascending=[False, False, False],
+    )
+    cards = []
+    for idx_c, (_, rc) in enumerate(sub_s.iterrows(), start=1):
+        nm_disp = html.escape(mask_patient_name(rc.get("Nama_Pesakit", ""), privacy_on))
+        ic_disp = html.escape(mask_ic_no(rc.get("No_KP", ""), privacy_on))
+        penyakit = html.escape(str(rc.get("Penyakit", "-")))
+        st_kes = html.escape(str(rc.get("Status_Kes", "-")))
+        lok = html.escape(str(rc.get("Lokaliti", "-")))
+        io_nm = html.escape(str(rc.get("Pegawai_Penyiasat", "-")))
+        fac_nm = html.escape(str(rc.get("Fasiliti_Pemberitahu", "-")))
+        d_in = fmt_date_short(rc.get("Tkh_Input"))
+        d_ons = fmt_date_short(rc.get("Tkh_Onset"))
+        d_end = fmt_date_short(rc.get("Tkh_Tindakan_Akhir"))
+        hari_t = int(rc.get("Hari_Tindakan", 0))
+        is_red = bool(rc.get("Lewat_72Jam", False))
+        border_c = "#ef4444" if is_red else "#38bdf8"
+        sla_tag = (
+            f"<span style='background:#dc2626;color:#fff;padding:1px 6px;border-radius:999px;font-size:0.7rem;font-weight:800;'>🔴 {hari_t} Hari (>72j)</span>"
+            if is_red
+            else f"<span style='background:rgba(16,185,129,0.28);color:#a7f3d0;padding:1px 6px;border-radius:999px;font-size:0.7rem;font-weight:700;'>✅ {hari_t} Hari (≤72j)</span>"
+        )
+        hp_tag = (
+            " <span style='background:#f59e0b;color:#0f172a;padding:1px 5px;border-radius:4px;font-size:0.68rem;font-weight:800;'>HIGH PRIORITY</span>"
+            if bool(rc.get("High_Priority", False))
+            else ""
+        )
+        cards.append(
+            f"<div style='background:rgba(255,255,255,0.07);border-left:3px solid {border_c};border-radius:6px;padding:6px 8px;margin-bottom:6px;'>"
+            f"<div style='display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:2px;'>"
+            f"<span style='font-weight:700;color:#fde68a;'>#{idx_c} • {nm_disp}{hp_tag}</span>{sla_tag}</div>"
+            f"<div><b>No. KP/Dokumen:</b> {ic_disp} • <b>Penyakit:</b> {penyakit} ({st_kes})</div>"
+            f"<div><b>Lokaliti/Premis:</b> {lok}</div>"
+            f"<div><b>Onset:</b> {d_ons} • <b>Input Notif:</b> {d_in} • <b>Tindakan:</b> {d_end}</div>"
+            f"<div style='color:#cbd5e1;font-size:0.75rem;'><b>IO:</b> {io_nm} • <b>Fasiliti:</b> {fac_nm}</div>"
+            f"</div>"
+        )
+    return (
+        f"<div style='font-weight:700;color:#7dd3fc;margin-bottom:5px;'>📋 {html.escape(list_title)} ({len(sub_s):,} Kes — Skrol Penuh):</div>"
+        f"{''.join(cards)}"
+    )
+
+
+def render_subunit_pipeline_html(df_period, privacy_on=True, period_label="Semasa"):
+    if df_period is None or df_period.empty:
+        return '<div class="sw-wrapper"><div class="sw-tiada">Tiada rekod notifikasi bagi tempoh ini.</div></div>'
+
+    subunits_present = [su for su in CDC_CORE_SUBUNITS if su in df_period["Sub_Unit"].values]
+    other_sus = sorted([su for su in df_period["Sub_Unit"].dropna().unique() if su not in CDC_CORE_SUBUNITS])
+    ordered_sus = subunits_present + other_sus
+
+    def make_cnt_cell(sub_slice, title_lbl, bg_hex="#ffffff", fg_hex="#0f172a", force_red_pill=False):
+        cnt = len(sub_slice)
+        if cnt == 0:
+            return f'<td style="background:{bg_hex};color:#94a3b8;text-align:right;">0</td>'
+        linelist_body = build_scrollable_case_linelist_html(sub_slice, privacy_on, title_lbl)
+        disp_val = (
+            f'<span class="sla-pill-red">{cnt:,}</span>'
+            if force_red_pill
+            else f"<b>{cnt:,}</b>"
+        )
+        return (
+            f'<td class="sw-cnt-link" style="background:{bg_hex};color:{fg_hex};text-align:right;" title="Klik atau arah kursor untuk senarai nama kes">'
+            f"{disp_val}"
+            f'<div class="ai-tooltip-bubble">'
+            f'<div class="tooltip-title">🗂️ {html.escape(title_lbl)}</div>'
+            f'<div class="tooltip-section">{linelist_body}</div>'
+            f"</div></td>"
+        )
+
+    rows_html = []
+    for su in ordered_sus:
+        df_su = df_period[df_period["Sub_Unit"] == su]
+        rows_html.append(
+            f'<tr><td colspan="8" style="background:#0f172a;color:#ffffff;font-weight:800;text-align:left;padding:6px 10px;">🔹 SUB-UNIT: {html.escape(su)} ({len(df_su):,} Notifikasi)</td></tr>'
+        )
+        for diag, grp in df_su.groupby("Penyakit"):
+            s_bat = grp[grp["Status_Kes"] == "BELUM AMBIL TINDAKAN"]
+            s_dn = grp[grp["Status_Kes"] == "DAFTAR NOTIFIKASI"]
+            s_dk = grp[grp["Status_Kes"] == "DAFTAR KES"]
+            s_ab = grp[grp["Status_Kes"] == "ABAI"]
+            s_pi = grp[grp["Status_Kes"] == "PINDAH"]
+            s_gt72 = grp[grp["Lewat_72Jam"]]
+            hp_badge = (
+                ' <span style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;padding:1px 6px;border-radius:999px;font-size:0.68rem;font-weight:800;">KEUTAMAAN</span>'
+                if grp["High_Priority"].any()
+                else ""
+            )
+            rows_html.append(
+                f"<tr>"
+                f'<td style="text-align:left;font-weight:700;background:#ffffff;">{html.escape(str(diag))}{hp_badge}</td>'
+                f'{make_cnt_cell(grp, f"{diag} — Jumlah Notifikasi ({period_label})")}'
+                f'{make_cnt_cell(s_bat, f"{diag} — Belum Ambil Tindakan / BAT", "#fffbeb" if len(s_bat) > 0 else "#ffffff")}'
+                f'{make_cnt_cell(s_dn, f"{diag} — Daftar Notifikasi / Dalam Siasatan", "#f0f9ff" if len(s_dn) > 0 else "#ffffff")}'
+                f'{make_cnt_cell(s_dk, f"{diag} — Daftar Kes Disahkan", "#f0fdf4" if len(s_dk) > 0 else "#ffffff")}'
+                f'{make_cnt_cell(s_ab, f"{diag} — Kes Abai / Batal")}'
+                f'{make_cnt_cell(s_pi, f"{diag} — Pindah Keluar PKD")}'
+                f'{make_cnt_cell(s_gt72, f"{diag} — Tindakan >72 Jam (>3 Hari)", "#fef2f2" if len(s_gt72) > 0 else "#ffffff", "#991b1b", force_red_pill=True)}'
+                f"</tr>"
+            )
+
+    # Baris Jumlah Keseluruhan
+    rows_html.append(
+        f'<tr style="border-top:2px solid #0f172a;">'
+        f'<td style="background:#e2e8f0;font-weight:800;text-align:left;">JUMLAH KESELURUHAN ({html.escape(period_label)})</td>'
+        f'{make_cnt_cell(df_period, f"Semua Penyakit — Jumlah Notifikasi ({period_label})", "#e2e8f0")}'
+        f'{make_cnt_cell(df_period[df_period["Status_Kes"] == "BELUM AMBIL TINDAKAN"], "Semua Penyakit — BAT", "#fde68a")}'
+        f'{make_cnt_cell(df_period[df_period["Status_Kes"] == "DAFTAR NOTIFIKASI"], "Semua Penyakit — Daftar Notifikasi", "#bae6fd")}'
+        f'{make_cnt_cell(df_period[df_period["Status_Kes"] == "DAFTAR KES"], "Semua Penyakit — Daftar Kes", "#bbf7d0")}'
+        f'{make_cnt_cell(df_period[df_period["Status_Kes"] == "ABAI"], "Semua Penyakit — Kes Abai", "#e2e8f0")}'
+        f'{make_cnt_cell(df_period[df_period["Status_Kes"] == "PINDAH"], "Semua Penyakit — Pindah Keluar", "#e2e8f0")}'
+        f'{make_cnt_cell(df_period[df_period["Lewat_72Jam"]], "Semua Penyakit — Tindakan Melebihi 72 Jam (>3 Hari)", "#fee2e2", "#991b1b", force_red_pill=True)}'
+        f"</tr>"
+    )
+
+    return (
+        '<div class="sw-wrapper">'
+        f'<div class="sw-title-banner">📊 PEMANTAUAN PIPELINE KES PENYAKIT BERJANGKIT MENGIKUT SUB-UNIT ({html.escape(period_label.upper())})</div>'
+        '<div style="font-size:0.78rem;color:#475569;margin-bottom:6px;text-align:center;">💡 <i>Klik atau arahkan kursor pada mana-mana angka untuk memaparkan <b>Senarai Nama Kes & Butiran Hari Tindakan</b> (Merah jika >72 jam / >3 hari).</i></div>'
+        '<table class="sw-table">'
+        '<thead><tr>'
+        '<th class="sw-col-hdr" style="text-align:left;">PENYAKIT / SUB-UNIT</th>'
+        '<th class="sw-col-hdr" style="width:95px;">JUMLAH<br>NOTIFIKASI</th>'
+        '<th class="sw-col-hdr" style="width:88px;">BELUM AMBIL<br>TINDAKAN</th>'
+        '<th class="sw-col-hdr" style="width:105px;">DAFTAR<br>NOTIFIKASI</th>'
+        '<th class="sw-col-hdr" style="width:92px;">DAFTAR<br>KES</th>'
+        '<th class="sw-col-hdr" style="width:82px;">KES<br>ABAI</th>'
+        '<th class="sw-col-hdr" style="width:82px;">PINDAH<br>KELUAR</th>'
+        '<th class="sw-col-hdr" style="width:110px;background:#fecaca !important;color:#7f1d1d !important;">TINDAKAN<br>>72 JAM (MERAH)</th>'
+        "</tr></thead>"
+        f'<tbody>{"".join(rows_html)}</tbody></table></div>'
+    )
+
+
+def compute_active_surveillance_risk_items(df_cases, df_outbreaks, report_date):
+    report_date = pd.Timestamp(report_date).normalize()
+    risk_items = []
+    seen_loks = set()
+
+    # 1. Wabak Aktif atau Laporan Akhir Tertunggak daripada LAPORAN WABAK
+    if df_outbreaks is not None and not df_outbreaks.empty:
+        for _, rw in df_outbreaks.iterrows():
+            is_act = str(rw["Status_Wabak"]).upper() == "AKTIF"
+            due_dt = pd.Timestamp(rw["Due_JKN"]) if pd.notna(rw["Due_JKN"]) else pd.NaT
+            is_overdue_rep = (str(rw["Status_Laporan"]).upper() == "BELUM") and pd.notna(due_dt) and (due_dt.normalize() <= report_date + pd.Timedelta(days=3))
+            is_recent_w = pd.notna(rw["Tkh_Kejadian"]) and ((report_date - pd.Timestamp(rw["Tkh_Kejadian"]).normalize()).days <= 21)
+
+            if not (is_act or is_overdue_rep or is_recent_w):
+                continue
+
+            t_mula = pd.Timestamp(rw["Tkh_Kejadian"]).normalize() if pd.notna(rw["Tkh_Kejadian"]) else report_date
+            tempoh = max((report_date - t_mula).days, 1)
+            kes = max(int(rw["Bil_Kes"]), 1)
+            vel = kes / tempoh
+            ar_val = float(rw["Attack_Rate_Pct"]) if pd.notna(rw["Attack_Rate_Pct"]) else 0.0
+            premis = str(rw["Jenis_Premis"]).upper()
+            is_inst = any(k in premis for k in ["SEK", "TASKA", "TADIKA", "ASRAMA", "PUSAT JAGAAN", "INSTITUSI"])
+            hp = bool(rw["High_Priority"])
+
+            p_vel = min(max(vel * 30.0, ar_val * 0.8), 35.0)
+            p_cas = min(kes * 3.5, 30.0)
+            p_exp = 20.0 if is_inst else min(tempoh * 0.7, 20.0)
+            p_bon = 15 if (is_act and hp) else (12 if is_act else (10 if is_overdue_rep else 5))
+            score = min(100, int(round(p_vel + p_cas + p_exp + p_bon)))
+
+            rate_d = max(vel * 0.6, kes / 14.0)
+            proj_14d = rate_d * 14.0 if is_act else 0.0
+            ci_l = max(0.0, proj_14d - 1.96 * np.sqrt(max(proj_14d, 0.5))) if is_act else 0.0
+            ci_u = (proj_14d + 1.96 * np.sqrt(max(proj_14d, 0.5))) if is_act else 0.0
+
+            lok_raw = str(rw["Lokaliti"]).strip()
+            seen_loks.add((lok_raw, str(rw["Penyakit"])))
+
+            risk_items.append({
+                "score": score,
+                "vel": round(vel, 2),
+                "lok_raw": lok_raw,
+                "lok_disp": clean_locality_display(lok_raw),
+                "penyakit": str(rw["Penyakit"]),
+                "sub_unit": str(rw["Sub_Unit"]),
+                "ref_id": str(rw["No_Rujukan"]),
+                "status_label": "WABAK AKTIF" if is_act else ("LAPORAN BELUM HANTAR" if is_overdue_rep else "WABAK TERKINI"),
+                "kes": kes,
+                "tempoh": tempoh,
+                "ar_pct": ar_val,
+                "premis": premis,
+                "io": str(rw["Pegawai_Penyiasat"]),
+                "p_vel": p_vel,
+                "p_cas": p_cas,
+                "p_exp": p_exp,
+                "p_bon": p_bon,
+                "proj_14d": round(proj_14d, 1),
+                "ci_l": round(ci_l, 1),
+                "ci_u": round(ci_u, 1),
+                "t_mula_str": fmt_date_short(t_mula),
+            })
+
+    # 2. Kluster Aktif Semasa & Kes Keutamaan Tinggi / Lewat >72j daripada kes harian
+    if df_cases is not None and not df_cases.empty:
+        recent_win = df_cases[
+            (df_cases["Tkh_Input"].notna())
+            & (df_cases["Tkh_Input"] >= (report_date - pd.Timedelta(days=28)))
+            & (df_cases["Tkh_Input"] <= report_date)
+            & (df_cases["Status_Kes"].isin(["DAFTAR KES", "DAFTAR NOTIFIKASI", "BELUM AMBIL TINDAKAN"]))
+            & (df_cases["Lokaliti"] != "TIADA LOKALITI")
+        ].copy()
+
+        for (lok, peny), grp in recent_win.groupby(["Lokaliti", "Penyakit"]):
+            if (lok, peny) in seen_loks:
+                continue
+            ip_days = int(grp["IP_Wabak_Hari"].iloc[0]) if grp["IP_Wabak_Hari"].notna().any() else 14
+            sub_ip = grp[grp["Tkh_Input"] >= (report_date - pd.Timedelta(days=ip_days))]
+            if sub_ip.empty:
+                continue
+
+            is_hp = bool(sub_ip["High_Priority"].any())
+            n_pend_72 = int((sub_ip["Status_Kes"].isin(["BELUM AMBIL TINDAKAN", "DAFTAR NOTIFIKASI"]) & sub_ip["Lewat_72Jam"]).sum())
+            if len(sub_ip) < 2 and not is_hp and n_pend_72 == 0:
+                continue
+
+            t_m = sub_ip["Tkh_Input"].min().normalize()
+            tempoh = max((report_date - t_m).days, 1)
+            kes = len(sub_ip)
+            vel = kes / tempoh
+            c_7d = int((sub_ip["Tkh_Input"] >= (report_date - pd.Timedelta(days=6))).sum())
+
+            p_vel = min(vel * 32.0, 35.0)
+            p_cas = min(c_7d * 7.5 + n_pend_72 * 8.0, 30.0)
+            p_exp = min(tempoh * 0.8, 20.0)
+            p_bon = 15 if is_hp else (10 if n_pend_72 > 0 else 5)
+            score = min(100, int(round(p_vel + p_cas + p_exp + p_bon)))
+
+            rate_d = max(c_7d / 7.0, vel * 0.5)
+            proj_14d = rate_d * 14.0
+            ci_l = max(0.0, proj_14d - 1.96 * np.sqrt(max(proj_14d, 0.5)))
+            ci_u = proj_14d + 1.96 * np.sqrt(max(proj_14d, 0.5))
+
+            st_lbl = "KEUTAMAAN TINGGI" if is_hp else ("TERTUNGGAK >72J" if n_pend_72 > 0 else "KLUSTER AKTIF")
+            risk_items.append({
+                "score": score,
+                "vel": round(vel, 2),
+                "lok_raw": str(lok),
+                "lok_disp": clean_locality_display(lok),
+                "penyakit": str(peny),
+                "sub_unit": str(sub_ip["Sub_Unit"].iloc[0]),
+                "ref_id": f"KLUSTER-{peny[:4]}",
+                "status_label": st_lbl,
+                "kes": kes,
+                "tempoh": tempoh,
+                "ar_pct": 0.0,
+                "premis": "KOMUNITI / INSTITUSI",
+                "io": str(sub_ip["Pegawai_Penyiasat"].iloc[0]),
+                "p_vel": p_vel,
+                "p_cas": p_cas,
+                "p_exp": p_exp,
+                "p_bon": p_bon,
+                "proj_14d": round(proj_14d, 1),
+                "ci_l": round(ci_l, 1),
+                "ci_u": round(ci_u, 1),
+                "t_mula_str": fmt_date_short(t_m),
+            })
+
+    for it in risk_items:
+        sc = it["score"]
+        if sc >= 70:
+            it["tier"] = "KRITIKAL"
+            it["tier_cls"] = "risk-card-kritikal"
+            it["tier_icon"] = "🔴"
+            it["badge_bg"] = "#fee2e2"
+            it["badge_fg"] = "#991b1b"
+            it["tier_reason"] = "Skor ≥70: Wabak aktif berisiko tinggi, penyakit keutamaan segera (Mpox/Difteria/Kolera/Measles), atau tindakan kes tertunggak >72 jam."
+        elif sc >= 45:
+            it["tier"] = "TINGGI"
+            it["tier_cls"] = "risk-card-tinggi"
+            it["tier_icon"] = "🟠"
+            it["badge_bg"] = "#fef3c7"
+            it["badge_fg"] = "#92400e"
+            it["tier_reason"] = "Skor 45–69: Kluster institusi (Sekolah/Taska/Tadika) atau laporan akhir wabak menghampiri tarikh akhir SLA."
+        else:
+            it["tier"] = "SEDERHANA"
+            it["tier_cls"] = "risk-card-sederhana"
+            it["tier_icon"] = "🔵"
+            it["badge_bg"] = "#e0f2fe"
+            it["badge_fg"] = "#075985"
+            it["tier_reason"] = "Skor 0–44: Kluster terkawal dalam tempoh pemantauan 2× tempoh inkubasi."
+
+    risk_items.sort(key=lambda x: (x["score"], x["kes"]), reverse=True)
+    return risk_items[:16]
+
+
+def render_front_risk_radar_html(df_cases, df_outbreaks, report_date):
+    risk_items = compute_active_surveillance_risk_items(df_cases, df_outbreaks, report_date)
+    if not risk_items:
+        return "", []
+
+    cards_html = []
+    clickable_items = []
+
+    for idx_rk, it in enumerate(risk_items):
+        clickable_items.append((it["lok_raw"], it["penyakit"]))
+        lok_esc = html.escape(it["lok_disp"])
+        peny_esc = html.escape(it["penyakit"])
+        bubble_html = (
+            f'<div class="ai-tooltip-bubble">'
+            f'<div class="tooltip-title">{it["tier_icon"]} #{idx_rk + 1} [{peny_esc}] {lok_esc} — {it["tier"]} ({it["score"]}/100)</div>'
+            f'<div class="tooltip-section"><b>Mengapa Tahap {it["tier"]}?</b><br>{it["tier_reason"]}</div>'
+            f'<div class="tooltip-section"><b>Pecahan Kiraan Skor Triaj CDC (0–100):</b>'
+            f'<div class="tooltip-formula">'
+            f'• Halaju / Attack Rate ({it["vel"]:.2f}/h | AR {it["ar_pct"]:.1f}%): <b>{it["p_vel"]:.1f} / 35</b><br>'
+            f'• Beban Kes & Lonjakan ({it["kes"]} kes): <b>{it["p_cas"]:.1f} / 30</b><br>'
+            f'• Risiko Institusi / Tempoh ({html.escape(it["premis"])}): <b>{it["p_exp"]:.1f} / 20</b><br>'
+            f'• Bonus Keutamaan ({html.escape(it["status_label"])}): <b>+{it["p_bon"]} / 15</b><br>'
+            f'<b>Jumlah Skor = {it["score"]} / 100 ({it["tier"]})</b>'
+            f"</div></div>"
+            f'<div class="tooltip-current">'
+            f'<b>📈 Unjuran Poisson (+14 Hari) & Maklumat Siasatan:</b><br>'
+            f'• <b>Unjuran Kes (+14h):</b> <b>{it["proj_14d"]:.1f} kes</b> (95% CI: <b>{it["ci_l"]:.1f} – {it["ci_u"]:.1f}</b>)<br>'
+            f'• <b>Rujukan:</b> {html.escape(it["ref_id"])} | <b>Mula:</b> {it["t_mula_str"]} | <b>IO:</b> {html.escape(it["io"])}<br>'
+            f'<div style="margin-top:6px;color:#7dd3fc;font-weight:700;">👆 Klik kad ini untuk membuka Analisis Lokaliti / Institusi →</div>'
+            f"</div></div>"
+        )
+        cards_html.append(
+            f'<div class="ai-hover-card risk-exec-card {it["tier_cls"]}" data-rk-idx="{idx_rk}" title="Klik untuk analisis {lok_esc}">'
+            f'<span class="risk-card-shine"></span>'
+            f'<div class="risk-card-top">'
+            f'<span class="risk-card-rank">#{idx_rk + 1} • {peny_esc}</span>'
+            f'<span class="risk-card-badge" style="background:{it["badge_bg"]};color:{it["badge_fg"]};">{it["tier"]}</span>'
+            f'<span class="risk-card-score">{it["score"]}<small>/100</small></span>'
+            f"</div>"
+            f'<div class="risk-card-lok">{lok_esc}</div>'
+            f'<div class="risk-card-meta">'
+            f'<span><b>{it["kes"]}</b> kes • {html.escape(it["status_label"])}</span>'
+            f'<span class="risk-card-proj">+14h: <b>{it["proj_14d"]:.1f}</b> ↗</span>'
+            f"</div>"
+            f"{bubble_html}"
+            f"</div>"
+        )
+
+    n_k = sum(1 for x in risk_items if x["tier"] == "KRITIKAL")
+    n_t = sum(1 for x in risk_items if x["tier"] == "TINGGI")
+    n_s = sum(1 for x in risk_items if x["tier"] == "SEDERHANA")
+
+    radar_html = (
+        '<div class="risk-radar-strip">'
+        '<div class="risk-radar-header">'
+        '<div class="risk-radar-title-group">'
+        '<span class="risk-radar-eyebrow">LIVE TRIAGE T-DPB</span>'
+        '<span class="risk-radar-title">Radar Risiko Wabak, Institusi & Kes Keutamaan CDC</span>'
+        '<span class="risk-radar-sub">(Arah kursor untuk audit skor • Klik kad untuk buka lokaliti/premis)</span>'
+        "</div>"
+        '<div class="risk-radar-counts">'
+        f'<span class="rc-chip rc-krit">● {n_k} Kritikal</span>'
+        f'<span class="rc-chip rc-tinggi">● {n_t} Tinggi</span>'
+        f'<span class="rc-chip rc-sed">● {n_s} Sederhana</span>'
+        "</div></div>"
+        f'<div class="risk-radar-grid">{"".join(cards_html)}</div>'
+        "</div>"
+    )
+    return radar_html, clickable_items
+
+
+def build_survelan_wabak_tables(df_outbreaks, df_cases, report_date):
+    report_date = pd.Timestamp(report_date).normalize()
+    aktif_rows, tamat_rows, belum_lap_rows = [], [], []
+
+    if df_outbreaks is not None and not df_outbreaks.empty:
+        for _, r in df_outbreaks.iterrows():
+            st_w = str(r["Status_Wabak"]).upper()
+            st_lap = str(r["Status_Laporan"]).upper()
+            t_m = pd.Timestamp(r["Tkh_Kejadian"]) if pd.notna(r["Tkh_Kejadian"]) else pd.NaT
+            t_end = pd.Timestamp(r["Tkh_Tamat"]) if pd.notna(r["Tkh_Tamat"]) else pd.NaT
+            due_jkn = pd.Timestamp(r["Due_JKN"]) if pd.notna(r["Due_JKN"]) else pd.NaT
+            row_dict = {
+                "NO RUJUKAN": str(r["No_Rujukan"]),
+                "ME": f"ME{int(r['ME_Wabak']):02d}",
+                "SUB-UNIT": str(r["Sub_Unit"]),
+                "PENYAKIT": str(r["Penyakit"]),
+                "LOKALITI / PREMIS": clean_locality_display(r["Lokaliti"]),
+                "_lok_raw": str(r["Lokaliti"]).strip(),
+                "JENIS PREMIS": str(r["Jenis_Premis"]),
+                "BIL KES": int(r["Bil_Kes"]),
+                "TARIKH MULA": fmt_date_short(t_m),
+                "TARIKH TAMAT": fmt_date_short(t_end),
+                "IO": str(r["Pegawai_Penyiasat"]),
+                "DUE LAPORAN": fmt_date_short(due_jkn),
+                "STATUS": st_w,
+            }
+            if st_w == "AKTIF":
+                aktif_rows.append(row_dict)
+            elif pd.notna(t_end) and (report_date - pd.Timedelta(days=21) <= t_end.normalize() <= report_date + pd.Timedelta(days=7)):
+                tamat_rows.append(row_dict)
+
+            if st_lap == "BELUM":
+                belum_lap_rows.append(row_dict)
+
+    # Tambah sebarang kes keutamaan tinggi semasa (Mpox / Diphtheria / Kolera) dalam 14 hari terakhir jika belum dalam senarai aktif
+    if df_cases is not None and not df_cases.empty:
+        hp_rec = df_cases[
+            df_cases["High_Priority"]
+            & (df_cases["Status_Kes"].isin(["DAFTAR KES", "DAFTAR NOTIFIKASI", "BELUM AMBIL TINDAKAN"]))
+            & (df_cases["Tkh_Input"].notna())
+            & (df_cases["Tkh_Input"] >= (report_date - pd.Timedelta(days=14)))
+        ]
+        existing_loks = {x["_lok_raw"] for x in aktif_rows}
+        for (lok, peny), grp in hp_rec.groupby(["Lokaliti", "Penyakit"]):
+            if str(lok) in existing_loks:
+                continue
+            t_in_m = grp["Tkh_Input"].min()
+            ip_d = int(grp["IP_Wabak_Hari"].iloc[0])
+            aktif_rows.append({
+                "NO RUJUKAN": f"ALERT/{peny[:5]}/{int(grp['Epid_Minggu'].iloc[0]):02d}",
+                "ME": f"ME{int(grp['Epid_Minggu'].iloc[0]):02d}",
+                "SUB-UNIT": str(grp["Sub_Unit"].iloc[0]),
+                "PENYAKIT": str(peny),
+                "LOKALITI / PREMIS": clean_locality_display(lok),
+                "_lok_raw": str(lok),
+                "JENIS PREMIS": "KES KEUTAMAAN",
+                "BIL KES": len(grp),
+                "TARIKH MULA": fmt_date_short(t_in_m),
+                "TARIKH TAMAT": fmt_date_short(t_in_m + pd.Timedelta(days=ip_d)),
+                "IO": str(grp["Pegawai_Penyiasat"].iloc[0]),
+                "DUE LAPORAN": "-",
+                "STATUS": "KEUTAMAAN",
+            })
+
+    df_akt = pd.DataFrame(aktif_rows)
+    if not df_akt.empty:
+        df_akt["BIL"] = range(1, len(df_akt) + 1)
+    df_tmt = pd.DataFrame(tamat_rows)
+    if not df_tmt.empty:
+        df_tmt["BIL"] = range(1, len(df_tmt) + 1)
+    df_blm = pd.DataFrame(belum_lap_rows)
+    if not df_blm.empty:
+        df_blm["BIL"] = range(1, len(df_blm) + 1)
+
+    return df_akt, df_tmt, df_blm
+
+
+def render_survelan_wabak_html(df_akt, df_tmt, df_blm, report_date):
+    clickable_rows = []
+    row_idx = 0
+
+    hdr_cells = (
+        '<th class="sw-col-hdr" style="width:38px;">BIL</th>'
+        '<th class="sw-col-hdr" style="width:62px;">ME</th>'
+        '<th class="sw-col-hdr" style="width:125px;">PENYAKIT</th>'
+        '<th class="sw-col-hdr" style="width:115px;">SUB-UNIT</th>'
+        '<th class="sw-col-hdr">LOKALITI / INSTITUSI KEJADIAN</th>'
+        '<th class="sw-col-hdr" style="width:115px;">JENIS PREMIS</th>'
+        '<th class="sw-col-hdr" style="width:62px;">BIL<br>KES</th>'
+        '<th class="sw-col-hdr" style="width:86px;">TARIKH<br>KEJADIAN</th>'
+        '<th class="sw-col-hdr" style="width:86px;">TARIKH<br>TAMAT</th>'
+        '<th class="sw-col-hdr" style="width:135px;">PEGAWAI<br>PENYIASAT (IO)</th>'
+    )
+
+    def build_sec_rows(df_sec, status_bg, status_fg):
+        nonlocal row_idx
+        if df_sec is None or df_sec.empty:
+            return '<tr><td colspan="10" class="sw-tiada">TIADA REKOD SEMASA</td></tr>'
+        parts = []
+        for _, r in df_sec.iterrows():
+            lok_raw = str(r.get("_lok_raw", r["LOKALITI / PREMIS"]))
+            lok_disp = str(r["LOKALITI / PREMIS"])
+            clickable_rows.append((lok_raw, str(r["PENYAKIT"])))
+            c_idx = row_idx
+            row_idx += 1
+            parts.append(
+                f"<tr>"
+                f'<td style="background:{status_bg};color:{status_fg};font-weight:700;text-align:center;">{int(r["BIL"])}</td>'
+                f'<td style="background:#f8fafc;font-weight:700;text-align:center;">{html.escape(str(r["ME"]))}</td>'
+                f'<td style="background:{status_bg};color:{status_fg};font-weight:700;text-align:left;">{html.escape(str(r["PENYAKIT"]))}</td>'
+                f'<td style="background:#f1f5f9;text-align:center;font-weight:600;">{html.escape(str(r["SUB-UNIT"]))}</td>'
+                f'<td class="sw-lok-link" data-sw-idx="{c_idx}" title="Klik untuk analisis lokaliti/institusi">{html.escape(lok_disp)}</td>'
+                f'<td style="background:#ffffff;text-align:center;">{html.escape(str(r["JENIS PREMIS"]))}</td>'
+                f'<td style="background:#ffffff;font-weight:700;text-align:right;">{int(r["BIL KES"])}</td>'
+                f'<td style="background:#ffffff;text-align:center;">{html.escape(str(r["TARIKH MULA"]))}</td>'
+                f'<td style="background:#ffffff;text-align:center;">{html.escape(str(r["TARIKH TAMAT"]))}</td>'
+                f'<td style="background:#ffffff;text-align:left;font-size:0.78rem;">{html.escape(str(r["IO"]))}</td>'
+                f"</tr>"
+            )
+        return "".join(parts)
+
+    akt_body = build_sec_rows(df_akt, "#fee2e2", "#991b1b")
+    tmt_body = build_sec_rows(df_tmt, "#dcfce7", "#166534")
+    blm_body = build_sec_rows(df_blm, "#fef3c7", "#92400e")
+
+    html_out = (
+        '<div class="sw-wrapper">'
+        f'<div class="sw-title-banner">STATUS WABAK & KEUTAMAAN PENYAKIT BERJANGKIT (PK CHERAS • {fmt_date_short(report_date)})</div>'
+        '<table class="sw-table">'
+        '<thead><tr><th colspan="10" class="sw-sec-aktif">🚨 SENARAI WABAK AKTIF & KES KEUTAMAAN TINGGI</th></tr>'
+        f"<tr>{hdr_cells}</tr></thead><tbody>{akt_body}</tbody></table>"
+        '<table class="sw-table">'
+        '<thead><tr><th colspan="10" class="sw-sec-tamat">✅ WABAK TAMAT TERKINI (DALAM TEMPOH 21 HARI)</th></tr>'
+        f"<tr>{hdr_cells}</tr></thead><tbody>{tmt_body}</tbody></table>"
+        '<table class="sw-table">'
+        '<thead><tr><th colspan="10" class="sw-sec-lap">⏳ PEMANTAUAN LAPORAN AKHIR WABAK BELUM DIHANTAR</th></tr>'
+        f"<tr>{hdr_cells}</tr></thead><tbody>{blm_body}</tbody></table>"
+        "</div>"
+    )
+    return html_out, clickable_rows
+
+
+def render_survelan_wabak_png(df_akt, df_tmt, df_blm, report_date):
+    font_dir = os.path.join(matplotlib.get_data_path(), "fonts", "ttf")
+    f_reg_p = os.path.join(font_dir, "DejaVuSans.ttf")
+    f_bld_p = os.path.join(font_dir, "DejaVuSans-Bold.ttf")
+
+    scale = 2
+    f_title = ImageFont.truetype(f_bld_p, 15 * scale)
+    f_sec = ImageFont.truetype(f_bld_p, 11 * scale)
+    f_hdr = ImageFont.truetype(f_bld_p, 9 * scale)
+    f_cell = ImageFont.truetype(f_reg_p, 9 * scale)
+    f_cell_b = ImageFont.truetype(f_bld_p, 9 * scale)
+
+    col_widths = [w * scale for w in [36, 54, 118, 108, 360, 112, 54, 78, 78, 152]]
+    total_w = sum(col_widths)
+    headers = [
+        ["BIL"], ["ME"], ["PENYAKIT"], ["SUB-UNIT"], ["LOKALITI / PREMIS"],
+        ["JENIS PREMIS"], ["KES"], ["TKH MULA"], ["TKH TAMAT"], ["IO PENYIASAT"]
+    ]
+
+    h_title, h_gap, h_sec, h_hdr, h_row, h_tiada, h_space, pad = (
+        34 * scale, 6 * scale, 24 * scale, 30 * scale, 24 * scale, 25 * scale, 16 * scale, 10 * scale
+    )
+
+    secs = [
+        ("WABAK AKTIF & KES KEUTAMAAN TINGGI", "#991b1b", "#fee2e2", df_akt),
+        ("WABAK TAMAT TERKINI (21 HARI)", "#065f46", "#dcfce7", df_tmt),
+        ("LAPORAN AKHIR WABAK BELUM DIHANTAR", "#7c2d12", "#fef3c7", df_blm),
+    ]
+
+    body_h = sum((len(d) * h_row if (d is not None and not d.empty) else h_tiada) + h_sec + h_hdr for _, _, _, d in secs)
+    total_h = pad * 2 + h_title + h_gap + body_h + h_space * 2
+
+    img = Image.new("RGB", (total_w + pad * 2, total_h), "#ffffff")
+    draw = ImageDraw.Draw(img)
+    b_col = "#334155"
+    lw = max(1, scale // 2)
+
+    def draw_c(box, lines, font, fill="#000000"):
+        x1, y1, x2, y2 = box
+        lhs = [draw.textbbox((0, 0), ln, font=font)[3] - draw.textbbox((0, 0), ln, font=font)[1] for ln in lines]
+        sp = 2 * scale
+        tot_th = sum(lhs) + sp * (len(lines) - 1)
+        cy = y1 + ((y2 - y1) - tot_th) / 2
+        for idx, ln in enumerate(lines):
+            tw = draw.textbbox((0, 0), ln, font=font)[2] - draw.textbbox((0, 0), ln, font=font)[0]
+            draw.text((x1 + ((x2 - x1) - tw) / 2, cy), ln, font=font, fill=fill)
+            cy += lhs[idx] + sp
+
+    def draw_l(box, text, font, fill="#000000"):
+        x1, y1, x2, y2 = box
+        txt = text[:48] + ".." if len(text) > 50 else text
+        th = draw.textbbox((0, 0), txt, font=font)[3] - draw.textbbox((0, 0), txt, font=font)[1]
+        draw.text((x1 + 6 * scale, y1 + ((y2 - y1) - th) / 2), txt, font=font, fill=fill)
+
+    y = pad
+    x0, x_end = pad, pad + total_w
+    draw.rectangle([x0, y, x_end, y + h_title], fill="#e0f2fe", outline=b_col, width=lw)
+    draw_c((x0, y, x_end, y + h_title), [f"DASHBOARD T-DPB, PK CHERAS — STATUS WABAK ({fmt_date_short(report_date)})"], f_title, "#0f172a")
+    y += h_title + h_gap
+
+    for idx_s, (s_title, s_bg, cell_tint, df_s) in enumerate(secs):
+        draw.rectangle([x0, y, x_end, y + h_sec], fill=s_bg, outline=b_col, width=lw)
+        draw_c((x0, y, x_end, y + h_sec), [s_title], f_sec, "#ffffff")
+        y += h_sec
+
+        cx = x0
+        for cw, h_lines in zip(col_widths, headers):
+            draw.rectangle([cx, y, cx + cw, y + h_hdr], fill="#fde68a", outline=b_col, width=lw)
+            draw_c((cx, y, cx + cw, y + h_hdr), h_lines, f_hdr, "#0f172a")
+            cx += cw
+        y += h_hdr
+
+        if df_s is None or df_s.empty:
+            draw.rectangle([x0, y, x_end, y + h_tiada], fill="#ffffff", outline=b_col, width=lw)
+            draw_c((x0, y, x_end, y + h_tiada), ["TIADA REKOD SEMASA"], f_cell_b, "#475569")
+            y += h_tiada
+        else:
+            for _, r in df_s.iterrows():
+                cx = x0
+                vals = [
+                    (str(int(r["BIL"])), cell_tint, "c", f_cell_b),
+                    (str(r["ME"]), "#f8fafc", "c", f_cell_b),
+                    (str(r["PENYAKIT"]), cell_tint, "l", f_cell_b),
+                    (str(r["SUB-UNIT"]), "#f1f5f9", "c", f_cell),
+                    (str(r["LOKALITI / PREMIS"]), "#ffffff", "l", f_cell),
+                    (str(r["JENIS PREMIS"])[:16], "#ffffff", "c", f_cell),
+                    (str(int(r["BIL KES"])), "#ffffff", "c", f_cell_b),
+                    (str(r["TARIKH MULA"]), "#ffffff", "c", f_cell),
+                    (str(r["TARIKH TAMAT"]), "#ffffff", "c", f_cell),
+                    (str(r["IO"])[:22], "#ffffff", "l", f_cell),
+                ]
+                for cw, (txt, bg, al, fn) in zip(col_widths, vals):
+                    draw.rectangle([cx, y, cx + cw, y + h_row], fill=bg, outline=b_col, width=lw)
+                    if al == "c":
+                        draw_c((cx, y, cx + cw, y + h_row), [txt], fn, "#0f172a")
+                    else:
+                        draw_l((cx, y, cx + cw, y + h_row), txt, fn, "#0f172a")
+                    cx += cw
+                y += h_row
+        if idx_s < len(secs) - 1:
+            y += h_space
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+# =========================================================
+# ENJIN ANALITIK AI SURVELAN, KPI POA CDC 2026 & AUDIT AKTA 342 / >72 JAM
+# =========================================================
+def compute_poa_cdc_summary(df_sub, df_ob_sub=None):
+    empty_meta = {
+        "sla_72j_pct": 0.0,
+        "sla_72j_num": 0,
+        "sla_72j_den": 0,
+        "sla_72j_late": 0,
+        "n_achieved": 0,
+        "n_total_ind": 0,
+    }
+    if df_sub is None or df_sub.empty:
+        return pd.DataFrame(), empty_meta
+
+    # Pematuhan global T-DPB: Tindakan kes <= 72 jam (<= 3 hari) dari Tarikh Input Notifikasi
+    den_72 = len(df_sub)
+    num_72 = int((~df_sub["Lewat_72Jam"]).sum())
+    late_72 = int(df_sub["Lewat_72Jam"].sum())
+    pct_72 = round((num_72 / max(den_72, 1)) * 100.0, 1)
+
+    def make_poa_row(kod, label, num, den, target_pct):
+        if den <= 0:
+            pct = 100.0
+            gap = 0
+            st_poa = "TIADA KES (PATUH)"
+        else:
+            pct = round((num / den) * 100.0, 1)
+            req = int(np.ceil((target_pct / 100.0) * den))
+            gap = int(num - req)
+            st_poa = "TERCAPAI" if pct >= target_pct else "TIDAK TERCAPAI"
+        return {
+            "Kod": kod,
+            "Indikator POA CDC 2026": label,
+            "Pencapaian (%)": pct,
+            "Sasaran (%)": float(target_pct),
+            "Bilangan": f"{num:,}/{den:,}",
+            "Varians": f"{gap:+d}",
+            "Status POA": st_poa,
+        }
+
+    rows = []
+
+    # 1. POA FWBD 1: Kes KRM diambil tindakan <= 24 jam dari Tkh Input Notifikasi (Sasaran >= 95%)
+    krm = df_sub[df_sub["Penyakit"] == "KERACUNAN MAKANAN"].copy()
+    if not krm.empty:
+        d_krm = (krm["Tkh_Tindakan_Awal"].fillna(krm["Tkh_Tindakan_Akhir"]) - krm["Tkh_Input"]).dt.days
+        n_krm = int((d_krm.notna() & (d_krm <= 1)).sum())
+    else:
+        n_krm = 0
+    rows.append(make_poa_row("FWBD-1", "KRM Diambil Tindakan ≤ 24 Jam (eNotis)", n_krm, len(krm), 95.0))
+
+    # 2. POA FWBD 2: Kes Tifoid diambil tindakan <= 24 jam dari Tkh Input Notifikasi (Sasaran >= 95%)
+    tif = df_sub[df_sub["Penyakit"] == "TIFOID"].copy()
+    if not tif.empty:
+        d_tif = (tif["Tkh_Tindakan_Awal"].fillna(tif["Tkh_Tindakan_Akhir"]) - tif["Tkh_Input"]).dt.days
+        n_tif = int((d_tif.notna() & (d_tif <= 1)).sum())
+    else:
+        n_tif = 0
+    rows.append(make_poa_row("FWBD-2", "Tifoid Diambil Tindakan ≤ 24 Jam (eNotis)", n_tif, len(tif), 95.0))
+
+    # 3. POA Zoonosis 3: Kes HFMD didaftar <= 72 jam (3 hari) dari Tkh Input Notifikasi (Sasaran >= 90%)
+    hfmd_dk = df_sub[(df_sub["Penyakit"] == "HFMD") & (df_sub["Status_Kes"] == "DAFTAR KES")].copy()
+    if not hfmd_dk.empty:
+        d_hfmd_reg = (hfmd_dk["Tkh_Daftar_Kes"].fillna(hfmd_dk["Tkh_Tindakan_Akhir"]) - hfmd_dk["Tkh_Input"]).dt.days
+        n_hfmd_reg = int((d_hfmd_reg.notna() & (d_hfmd_reg <= 3)).sum())
+    else:
+        n_hfmd_reg = 0
+    rows.append(make_poa_row("ZOO-3", "HFMD Daftar Kes ≤ 72 Jam (3 Hari)", n_hfmd_reg, len(hfmd_dk), 90.0))
+
+    # 4. POA Zoonosis 4: Kes Daftar HFMD dinotifikasi <= 24 jam dari Tarikh Diagnosis (Sasaran >= 97%)
+    hfmd_diag = hfmd_dk[hfmd_dk["Tkh_Diagnosis"].notna() & hfmd_dk["Tkh_Notifikasi"].notna()].copy()
+    n_hfmd_24 = int(((hfmd_diag["Tkh_Notifikasi"] - hfmd_diag["Tkh_Diagnosis"]).dt.days <= 1).sum()) if not hfmd_diag.empty else 0
+    rows.append(make_poa_row("ZOO-4", "HFMD Dinotifikasi ≤ 24 Jam dari Diagnosis", n_hfmd_24, len(hfmd_diag), 97.0))
+
+    # 5. POA Zoonosis 5: Kes Daftar COVID-19 dinotifikasi <= 24 jam dari Tarikh Diagnosis (Sasaran >= 70%)
+    cov_dk = df_sub[(df_sub["Penyakit"] == "COVID-19") & (df_sub["Status_Kes"] == "DAFTAR KES")].copy()
+    cov_diag = cov_dk[cov_dk["Tkh_Diagnosis"].notna() & cov_dk["Tkh_Notifikasi"].notna()].copy()
+    n_cov_24 = int(((cov_diag["Tkh_Notifikasi"] - cov_diag["Tkh_Diagnosis"]).dt.days <= 1).sum()) if not cov_diag.empty else 0
+    rows.append(make_poa_row("ZOO-5", "COVID-19 Dinotifikasi ≤ 24 Jam dari Diagnosis", n_cov_24, len(cov_diag), 70.0))
+
+    # 6. POA Zoonosis 1: Kes Daftar Leptospirosis didaftar <= 7 hari selepas keputusan makmal (Sasaran >= 95%)
+    lepto_dk = df_sub[(df_sub["Penyakit"] == "LEPTOSPIROSIS") & (df_sub["Status_Kes"] == "DAFTAR KES")].copy()
+    if not lepto_dk.empty:
+        ref_lab = lepto_dk["Tkh_Keputusan_1"].fillna(lepto_dk["Tkh_Input"])
+        d_lep = (lepto_dk["Tkh_Daftar_Kes"].fillna(lepto_dk["Tkh_Tindakan_Akhir"]) - ref_lab).dt.days
+        n_lep = int((d_lep.notna() & (d_lep <= 7)).sum())
+    else:
+        n_lep = 0
+    rows.append(make_poa_row("ZOO-1", "Leptospirosis Daftar ≤ 7 Hari Selepas Makmal", n_lep, len(lepto_dk), 95.0))
+
+    # 7. POA VPD 2: Kes Disyaki Measles disiasat / diambil tindakan <= 48 jam (Sasaran >= 85%)
+    msl = df_sub[df_sub["Penyakit"] == "MEASLES"].copy()
+    if not msl.empty:
+        d_msl = (msl["Tkh_Tindakan_Awal"].fillna(msl["Tkh_Tindakan_Akhir"]) - msl["Tkh_Notifikasi"]).dt.days
+        n_msl = int((d_msl.notna() & (d_msl <= 2)).sum())
+    else:
+        n_msl = 0
+    rows.append(make_poa_row("VPD-2", "Measles Disiasat / Tindakan ≤ 48 Jam", n_msl, len(msl), 85.0))
+
+    # 8. KPI Survelan Wabak: Penghantaran Laporan Akhir Wabak Selesai (Sasaran 100%)
+    if df_ob_sub is not None and not df_ob_sub.empty:
+        ob_tamat = df_ob_sub[df_ob_sub["Status_Wabak"] == "TAMAT"]
+        den_ob = len(ob_tamat)
+        num_ob = int((ob_tamat["Status_Laporan"] == "SELESAI").sum())
+        rows.append(make_poa_row("SURV-1", "Laporan Akhir Wabak Tamat Selesai (SLA)", num_ob, den_ob, 100.0))
+
+    df_poa = pd.DataFrame(rows)
+    n_ach = int(df_poa["Status POA"].isin(["TERCAPAI", "TIADA KES (PATUH)"]).sum()) if not df_poa.empty else 0
+    meta = {
+        "sla_72j_pct": pct_72,
+        "sla_72j_num": num_72,
+        "sla_72j_den": den_72,
+        "sla_72j_late": late_72,
+        "n_achieved": n_ach,
+        "n_total_ind": len(df_poa),
+    }
+    return df_poa, meta
+
+
+def compute_late_notification_and_sla_audits(df_period, df_all_history, privacy_on=True):
+    empty_meta = {
+        "total_late": 0,
+        "total_facilities": 0,
+        "n_repeated_period": 0,
+        "n_repeated_hist": 0,
+        "n_public": 0,
+        "n_private": 0,
+        "internal_gt72": 0,
+    }
+    if df_period is None or df_period.empty:
+        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), empty_meta
+
+    # 1. Audit Fasiliti Lewat Notifikasi (>24 Jam bagi Penyakit Wajib 24j mengikut Seksyen 10(2) Akta 342)
+    hist_map = {}
+    if df_all_history is not None and not df_all_history.empty:
+        h_24 = df_all_history[
+            df_all_history["Penyakit"].isin(STATUTORY_24H_DISEASES)
+            & df_all_history["Tkh_Notifikasi"].notna()
+            & df_all_history["Tkh_Diagnosis"].notna()
+        ].copy()
+        if not h_24.empty:
+            h_delay = (h_24["Tkh_Notifikasi"].dt.normalize() - h_24["Tkh_Diagnosis"].dt.normalize()).dt.days
+            h_late = h_24[h_delay > 1]
+            if not h_late.empty:
+                hist_map = h_late["Fasiliti_Pemberitahu"].value_counts().to_dict()
+
+    p_24 = df_period[
+        df_period["Penyakit"].isin(STATUTORY_24H_DISEASES)
+        & df_period["Tkh_Notifikasi"].notna()
+        & df_period["Tkh_Diagnosis"].notna()
+    ].copy()
+    p_24["_delay_days"] = (p_24["Tkh_Notifikasi"].dt.normalize() - p_24["Tkh_Diagnosis"].dt.normalize()).dt.days
+    df_late = p_24[p_24["_delay_days"] > 1].copy()
+
+    off_rows = []
+    if not df_late.empty:
+        for (fac, sek), grp in df_late.groupby(["Fasiliti_Pemberitahu", "Sektor_Fasiliti"]):
+            if str(fac).upper() in {"TIDAK DINYATAKAN", "DALAM SEMAKAN", "-"}:
+                continue
+            cnt_p = int(len(grp))
+            cnt_h = max(int(hist_map.get(fac, cnt_p)), cnt_p)
+            max_d = int(grp["_delay_days"].max())
+            last_dt = grp["Tkh_Notifikasi"].max()
+            top_dis = ", ".join(grp["Penyakit"].value_counts().head(2).index.tolist())
+
+            if cnt_p >= 2:
+                st_off = "PESALAH BERULANG"
+                cadangan = "Siasatan Sek. 10(2) Akta 342 / Surat Teguran"
+                rk = 0
+            elif cnt_h >= 2:
+                st_off = "BERULANG (SEJARAH)"
+                cadangan = "Surat Peringatan & Pemantauan"
+                rk = 1
+            else:
+                st_off = "KESALAHAN PERTAMA"
+                cadangan = "Makluman Pematuhan Akta 342"
+                rk = 2
+
+            off_rows.append({
+                "Fasiliti Pemberitahu": fac,
+                "Sektor": sek,
+                "Penyakit Terlibat": top_dis,
+                "Bil. Lewat": cnt_p,
+                "Sejarah": cnt_h,
+                "Maks (Hari)": max_d,
+                "Tkh Terakhir": fmt_date_short(last_dt),
+                "Status Pesalah": st_off,
+                "Cadangan Tindakan": cadangan,
+                "_rk": rk,
+            })
+
+    df_off_sum = (
+        pd.DataFrame(off_rows)
+        .sort_values(by=["_rk", "Bil. Lewat", "Maks (Hari)"], ascending=[True, False, False])
+        .drop(columns=["_rk"])
+        .reset_index(drop=True)
+        if off_rows
+        else pd.DataFrame()
+    )
+
+    if not df_late.empty:
+        det_s = df_late.sort_values(by=["_delay_days", "Tkh_Notifikasi"], ascending=[False, False])
+        df_off_det = pd.DataFrame({
+            "Bil": range(1, len(det_s) + 1),
+            "ID Rekod": det_s["Record_ID"].values,
+            "Nama Kes": [mask_patient_name(n, privacy_on) for n in det_s["Nama_Pesakit"]],
+            "Penyakit": det_s["Penyakit"].values,
+            "Fasiliti Pemberitahu": det_s["Fasiliti_Pemberitahu"].values,
+            "Sektor": det_s["Sektor_Fasiliti"].values,
+            "Tkh Diagnosis": [fmt_date_short(d) for d in det_s["Tkh_Diagnosis"]],
+            "Tkh Notifikasi": [fmt_date_short(d) for d in det_s["Tkh_Notifikasi"]],
+            "Lengah Notif (Hari)": det_s["_delay_days"].astype(int).values,
+            "Lokaliti": det_s["Lokaliti"].values,
+        })
+    else:
+        df_off_det = pd.DataFrame()
+
+    # 2. Audit Dalaman T-DPB: Kes Hari Tindakan > 72 Jam (> 3 Hari)
+    df_gt72 = df_period[df_period["Lewat_72Jam"]].sort_values(
+        by=["Hari_Tindakan", "Tkh_Input"], ascending=[False, False]
+    )
+    if not df_gt72.empty:
+        df_sla_int = pd.DataFrame({
+            "Bil": range(1, len(df_gt72) + 1),
+            "Sub-Unit": df_gt72["Sub_Unit"].values,
+            "Penyakit": df_gt72["Penyakit"].values,
+            "Nama Kes": [mask_patient_name(n, privacy_on) for n in df_gt72["Nama_Pesakit"]],
+            "Status Semasa": df_gt72["Status_Kes"].values,
+            "Tkh Input": [fmt_date_short(d) for d in df_gt72["Tkh_Input"]],
+            "Tkh Tindakan": [fmt_date_short(d) for d in df_gt72["Tkh_Tindakan_Akhir"]],
+            "Hari Tindakan": df_gt72["Hari_Tindakan"].astype(int).values,
+            "Pegawai Penyiasat (IO)": df_gt72["Pegawai_Penyiasat"].values,
+            "Lokaliti": df_gt72["Lokaliti"].values,
+        })
+    else:
+        df_sla_int = pd.DataFrame()
+
+    meta_out = {
+        "total_late": int(len(df_late)),
+        "total_facilities": int(len(df_off_sum)),
+        "n_repeated_period": int((df_off_sum["Status Pesalah"] == "PESALAH BERULANG").sum()) if not df_off_sum.empty else 0,
+        "n_repeated_hist": int((df_off_sum["Status Pesalah"] == "BERULANG (SEJARAH)").sum()) if not df_off_sum.empty else 0,
+        "n_public": int((df_late["Sektor_Fasiliti"] == "AWAM").sum()) if not df_late.empty else 0,
+        "n_private": int((df_late["Sektor_Fasiliti"] == "SWASTA").sum()) if not df_late.empty else 0,
+        "internal_gt72": int(len(df_gt72)),
+    }
+    return df_off_sum, df_off_det, df_sla_int, meta_out
+
+
+def compute_ai_surveillance_analytics(
+    df_cases,
+    df_outbreaks,
+    df_lok,
+    pilihan_lokaliti,
+    anchor_date,
+    poa_period_code="ALL",
+    focus_disease="SEMUA PENYAKIT",
+    privacy_on=True,
+):
+    df_c = df_cases.copy() if df_cases is not None else pd.DataFrame()
+    if focus_disease and focus_disease != "SEMUA PENYAKIT" and not df_c.empty:
+        df_trend_src = df_c[df_c["Penyakit"] == focus_disease].copy()
+    else:
+        df_trend_src = df_c.copy()
+
+    # Fokus trend mingguan pada kes disahkan / aktif (bukan Abai/Pindah)
+    if not df_trend_src.empty:
+        valid_w = df_trend_src[
+            df_trend_src["Status_Kes"].isin(["DAFTAR KES", "DAFTAR NOTIFIKASI", "BELUM AMBIL TINDAKAN"])
+            & df_trend_src["Epid_Tahun"].notna()
+            & df_trend_src["Epid_Minggu"].notna()
+        ].copy()
+        valid_w["_yr"] = valid_w["Epid_Tahun"].astype(int)
+        valid_w["_me"] = valid_w["Epid_Minggu"].astype(int).clip(1, 53)
+        weekly_df = (
+            valid_w.groupby(["_yr", "_me"])
+            .size()
+            .reset_index(name="Kes")
+            .sort_values(["_yr", "_me"])
+            .reset_index(drop=True)
+        )
+        weekly_df["Minggu"] = weekly_df["_yr"].astype(str) + "-ME" + weekly_df["_me"].astype(str).str.zfill(2)
+        weekly_df["MA_5W"] = weekly_df["Kes"].rolling(window=5, min_periods=1).mean().round(1)
+    else:
+        weekly_df = pd.DataFrame(columns=["_yr", "_me", "Kes", "Minggu", "MA_5W"])
+
+    forecast_rows = []
+    slope_per_week, s_err, r_squared, n_fit_weeks = 0.0, 0.0, 0.0, 0
+    if len(weekly_df) >= 4:
+        recent = weekly_df.tail(min(12, len(weekly_df))).copy()
+        n_fit_weeks = len(recent)
+        x = np.arange(n_fit_weeks, dtype=float)
+        y = recent["Kes"].values.astype(float)
+        slope_per_week, intercept = np.polyfit(x, y, 1)
+        y_hat = intercept + slope_per_week * x
+        resid = y - y_hat
+        dof = max(n_fit_weeks - 2, 1)
+        s_err = float(np.sqrt(np.sum(resid**2) / dof))
+        ss_tot = float(np.sum((y - np.mean(y)) ** 2))
+        r_squared = float(1.0 - np.sum(resid**2) / ss_tot) if ss_tot > 1e-6 else 0.0
+        x_mean = float(np.mean(x))
+        sxx = float(np.sum((x - x_mean) ** 2))
+        t_crit = 2.228 if dof >= 10 else (2.306 if dof >= 8 else 2.776)
+
+        last_yr = int(recent["_yr"].iloc[-1])
+        last_me = int(recent["_me"].iloc[-1])
+        for step in range(1, 5):
+            xf = float(n_fit_weeks - 1 + step)
+            yf = max(0.0, float(intercept + slope_per_week * xf))
+            se_pred = s_err * np.sqrt(1.0 + 1.0 / n_fit_weeks + ((xf - x_mean) ** 2) / max(sxx, 1e-6))
+            ci_low = max(0.0, yf - t_crit * se_pred)
+            ci_high = yf + t_crit * se_pred
+            f_me = last_me + step
+            f_yr = last_yr
+            if f_me > 52:
+                f_me -= 52
+                f_yr += 1
+            forecast_rows.append({
+                "Minggu": f"{f_yr}-ME{f_me:02d}",
+                "Unjuran Kes": round(yf, 1),
+                "95% CI Bawah": round(ci_low, 1),
+                "95% CI Atas": round(ci_high, 1),
+            })
+    df_forecast = pd.DataFrame(forecast_rows)
+
+    # Tapis tempoh POA tahun semasa
+    target_yr = int(df_c["Epid_Tahun"].dropna().max()) if (not df_c.empty and df_c["Epid_Tahun"].notna().any()) else anchor_date.year
+    df_poa_base = df_c[df_c["Epid_Tahun"] == target_yr].copy() if not df_c.empty else pd.DataFrame()
+    df_ob_base = df_outbreaks[df_outbreaks["Epid_Tahun"] == target_yr].copy() if (df_outbreaks is not None and not df_outbreaks.empty) else pd.DataFrame()
+
+    me_bounds = {"Q1": (1, 13), "Q2": (14, 26), "Q3": (27, 39), "Q4": (40, 53), "Q1_Q3": (1, 39)}.get(poa_period_code)
+    if me_bounds and not df_poa_base.empty:
+        df_poa_base = df_poa_base[df_poa_base["Epid_Minggu"].between(me_bounds[0], me_bounds[1])]
+    if me_bounds and not df_ob_base.empty:
+        df_ob_base = df_ob_base[df_ob_base["ME_Wabak"].between(me_bounds[0], me_bounds[1])]
+
+    df_poa_kpis, poa_meta = compute_poa_cdc_summary(df_poa_base, df_ob_base)
+    df_off_sum, df_off_det, df_sla_int, off_meta = compute_late_notification_and_sla_audits(
+        df_poa_base, df_c, privacy_on=privacy_on
+    )
+
+    # Perbandingan Sub-Unit & Korelasi Pearson Wabak
+    su_rows, pearson_rows = [], []
+    if not df_poa_base.empty:
+        for su_name, grp in df_poa_base.groupby("Sub_Unit"):
+            lag_on = (grp["Tkh_Notifikasi"] - grp["Tkh_Onset"]).dt.days
+            lag_v = lag_on[(lag_on >= 0) & (lag_on <= 45)].dropna()
+            su_rows.append({
+                "Sub-Unit": str(su_name),
+                "Jumlah Notifikasi": int(len(grp)),
+                "Daftar Kes": int((grp["Status_Kes"] == "DAFTAR KES").sum()),
+                "Pematuhan ≤72j (%)": round(float((~grp["Lewat_72Jam"]).mean() * 100.0), 1),
+                "Lengah Onset→Notif (Hari)": round(float(lag_v.mean()), 1) if not lag_v.empty else 0.0,
+            })
+    df_subunit_corr = pd.DataFrame(su_rows)
+
+    if df_outbreaks is not None and not df_outbreaks.empty and len(df_outbreaks) >= 4:
+        ob_calc = df_outbreaks.copy()
+        ob_calc["_dur"] = (
+            (pd.to_datetime(ob_calc["Tkh_Tamat"]) - pd.to_datetime(ob_calc["Tkh_Kejadian"])).dt.days.clip(lower=1).fillna(10)
+        )
+        for p_lbl, p_col in [
+            ("Saiz Wabak (Kes) vs Jumlah Terdedah", "Terdedah"),
+            ("Saiz Wabak (Kes) vs Attack Rate (%)", "Attack_Rate_Pct"),
+            ("Saiz Wabak (Kes) vs Tempoh Wabak (Hari)", "_dur"),
+        ]:
+            sub_p = ob_calc[["Bil_Kes", p_col]].dropna()
+            if len(sub_p) >= 3 and sub_p[p_col].std() > 0 and sub_p["Bil_Kes"].std() > 0:
+                r_v = float(sub_p["Bil_Kes"].corr(sub_p[p_col]))
+                str_lbl = "Kuat" if abs(r_v) >= 0.5 else ("Sederhana" if abs(r_v) >= 0.25 else "Lemah")
+                pearson_rows.append({
+                    "Pasangan Pembolehubah": p_lbl,
+                    "Pekali Korelasi (r)": round(r_v, 3),
+                    "Kekuatan Hubungan": str_lbl,
+                    "Bil. Wabak (n)": int(len(sub_p)),
+                })
+    df_pearson = pd.DataFrame(pearson_rows)
+
+    # Matriks Risiko Aktif
+    rk_list = compute_active_surveillance_risk_items(df_c, df_outbreaks, anchor_date)
+    ar_rows = []
+    for it in rk_list:
+        ar_rows.append({
+            "Rujukan": it["ref_id"],
+            "Penyakit": it["penyakit"],
+            "Sub-Unit": it["sub_unit"],
+            "Lokaliti": it["lok_disp"],
+            "Status Semasa": it["status_label"],
+            "Jumlah Kes": it["kes"],
+            "Tempoh (Hari)": it["tempoh"],
+            "Velocity (Kes/Hari)": it["vel"],
+            "Unjuran +14 Hari": it["proj_14d"],
+            "CI Bawah": it["ci_l"],
+            "CI Atas": it["ci_u"],
+            "95% CI (+14 Hari)": f"{it['ci_l']:.1f} – {it['ci_u']:.1f}",
+            "Skor Risiko": it["score"],
+            "Tahap Risiko": it["tier"],
+        })
+    df_active_risk = pd.DataFrame(ar_rows)
+
+    # Ringkasan Lokaliti / Premis Dipilih
+    lok_summary = {}
+    if df_lok is not None and not df_lok.empty and pilihan_lokaliti:
+        df_l = df_lok.copy()
+        df_l[["_Blok", "_Tingkat"]] = df_l["Alamat"].apply(parse_address)
+        valid_bt = df_l[(df_l["_Blok"] != "TIDAK PASTI") & (df_l["_Tingkat"] != "TIDAK PASTI")]
+        top_cluster = "Premis / Jalan Setempat"
+        if not valid_bt.empty:
+            grp_bt = valid_bt.groupby(["_Blok", "_Tingkat"]).size().sort_values(ascending=False)
+            b0, t0 = grp_bt.index[0]
+            top_cluster = f"Blok {b0}, Tingkat {t0} ({int(grp_bt.iloc[0])} kes)"
+        top_dis_l = str(df_l["Penyakit"].mode().iloc[0]) if not df_l["Penyakit"].dropna().empty else "-"
+        lok_summary = {
+            "lokaliti": pilihan_lokaliti,
+            "jumlah_kes": int(len(df_l)),
+            "daftar_kes": int((df_l["Status_Kes"] == "DAFTAR KES").sum()),
+            "penyakit_dominan": top_dis_l,
+            "kluster_utama": top_cluster,
+            "kes_lewat_72j": int(df_l["Lewat_72Jam"].sum()),
+        }
+
+    return {
+        "weekly_df": weekly_df,
+        "df_forecast": df_forecast,
+        "slope_per_week": slope_per_week,
+        "s_err": s_err,
+        "r_squared": r_squared,
+        "n_fit_weeks": n_fit_weeks,
+        "df_poa_kpis": df_poa_kpis,
+        "poa_meta": poa_meta,
+        "df_offenders_sum": df_off_sum,
+        "df_offenders_det": df_off_det,
+        "df_sla_internal": df_sla_int,
+        "offenders_meta": off_meta,
+        "target_yr": target_yr,
+        "df_subunit_corr": df_subunit_corr,
+        "df_pearson": df_pearson,
+        "df_active_risk": df_active_risk,
+        "lok_summary": lok_summary,
+        "focus_disease": focus_disease,
+    }
+
+
+def call_gemini_thinking_free_tier(key_clean, system_prompt, user_prompt):
+    models_to_try = [
+        ("gemini-2.5-flash", True, "Gemini 2.5 Flash"),
+        ("gemini-2.0-flash", False, "Gemini 2.0 Flash"),
+    ]
+    last_http_code = None
+    for model_id, use_thinking, label in models_to_try:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={key_clean}"
+            gen_cfg = {"temperature": 0.0}
+            if use_thinking:
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": 1024}
+            payload = {
+                "systemInstruction": {"parts": [{"text": system_prompt}]},
+                "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                "generationConfig": gen_cfg,
+            }
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                res_json = json.loads(resp.read().decode("utf-8"))
+            parts = res_json.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+            text_out = "\n".join(p.get("text", "") for p in parts if not p.get("thought", False)).strip()
+            if text_out:
+                return text_out, label, None
+        except urllib.error.HTTPError as he:
+            last_http_code = he.code
+            if he.code == 429:
+                return "", None, 429
+            continue
+        except Exception:
+            continue
+    return "", None, last_http_code
+
+
+def render_ai_qa_visuals_and_response(question, analytics, anchor_date, embedded_api_key):
+    q_low = question.lower().strip()
+    df_forecast = analytics["df_forecast"]
+    df_poa_kpis = analytics["df_poa_kpis"]
+    poa_meta = analytics["poa_meta"]
+    df_off_sum = analytics["df_offenders_sum"]
+    df_active_risk = analytics["df_active_risk"]
+    lok_sum = analytics["lok_summary"]
+    slope = analytics["slope_per_week"]
+    s_err = analytics["s_err"]
+    r_sq = analytics["r_squared"]
+    n_fit = analytics["n_fit_weeks"]
+    f_dis = analytics["focus_disease"]
+
+    is_fc = any(k in q_low for k in ["ramal", "forecast", "ci", "trend", "minggu", "unjuran"])
+    is_poa = any(k in q_low for k in ["poa", "kpi", "72", "24", "lewat", "pesalah", "akta 342", "klinik", "sla"])
+
+    c_qa1, c_qa2 = st.columns([1.15, 1.0])
+
+    if is_fc:
+        with c_qa1:
+            fc_html = df_to_styled_html_table(df_forecast)
+            if not df_forecast.empty:
+                tot_fc = round(float(df_forecast["Unjuran Kes"].sum()), 1)
+                f0, f3 = df_forecast.iloc[0], df_forecast.iloc[-1]
+                fc_conc = (
+                    f"<b>📌 Kesimpulan Unjuran ({html.escape(f_dis)}):</b> Jumlah keseluruhan 4 minggu hadapan "
+                    f"(<b>{f0['Minggu']}</b>–<b>{f3['Minggu']}</b>) diunjurkan sebanyak <b>{tot_fc} kes</b>."
+                )
+            else:
+                fc_conc = "<b>📌 Kesimpulan:</b> Data mingguan tidak mencukupi untuk unjuran 4 minggu."
+            st.markdown(
+                build_ai_hover_card_html(
+                    "qa_fc_tbl",
+                    f"📅 Jadual Unjuran 4 Minggu ({f_dis}) — 95% CI",
+                    fc_html,
+                    "📈 Regresi Linear OLS & 95% CI",
+                    "Menganggarkan beban kes penyakit berjangkit 4 minggu epid hadapan untuk kesiapsiagaan PPKP & logistik.",
+                    "ŷ = a + bx  |  95% CI = ŷ ± t · s_e√(1 + 1/n + (x−x̄)²/Sxx)",
+                    f"Kecerunan b = <b>{slope:+.2f} kes/minggu</b> | s_e = <b>{s_err:.2f}</b> | R² = <b>{r_sq:.3f}</b> ({n_fit} minggu)",
+                    fc_conc,
+                ),
+                unsafe_allow_html=True,
+            )
+        with c_qa2:
+            if not df_active_risk.empty:
+                top_p = df_active_risk.head(8).copy()
+                t1 = top_p.iloc[0]
+                st.markdown(
+                    build_graph_info_strip_html(
+                        "📊 Unjuran Kes Baharu (+14 Hari) Mengikut Kluster / Lokaliti",
+                        "🎯 Unjuran Poisson +14 Hari (95% CI)",
+                        "Mengira jangkaan kes tambahan dalam 14 hari akan datang bagi wabak/kluster aktif.",
+                        "Unjuran = 14λ ± 1.96√(14λ)",
+                        f"Tertinggi: <b>{html.escape(t1['Lokaliti'])} ({t1['Penyakit']})</b> = <b>{t1['Unjuran +14 Hari']} kes</b>",
+                    ),
+                    unsafe_allow_html=True,
+                )
+                fig_q = go.Figure()
+                fig_q.add_trace(go.Bar(
+                    x=top_p["Lokaliti"],
+                    y=top_p["Unjuran +14 Hari"],
+                    marker_color="#ef4444",
+                    error_y=dict(
+                        type="data",
+                        symmetric=False,
+                        array=(top_p["CI Atas"] - top_p["Unjuran +14 Hari"]).tolist(),
+                        arrayminus=(top_p["Unjuran +14 Hari"] - top_p["CI Bawah"]).tolist(),
+                    ),
+                ))
+                fig_q.update_layout(height=320, margin=dict(t=14, b=10, l=10, r=10), paper_bgcolor="rgba(255,255,255,0.75)", plot_bgcolor="rgba(255,255,255,0.55)")
+                st.plotly_chart(fig_q, use_container_width=True, key="qa_fc_bar_tdpb")
+                st.markdown(
+                    render_ai_conclusion_box(
+                        "Kesimpulan Graf Unjuran +14 Hari",
+                        f"Keutamaan pemantauan ialah <b>{html.escape(t1['Lokaliti'])} ({html.escape(t1['Penyakit'])})</b> dengan unjuran <b>{t1['Unjuran +14 Hari']} kes</b> (95% CI: <b>{t1['95% CI (+14 Hari)']}</b>).",
+                    ),
+                    unsafe_allow_html=True,
+                )
+    elif is_poa:
+        with c_qa1:
+            poa_b = {
+                "Status POA": {
+                    "TERCAPAI": ("#dcfce7", "#166534"),
+                    "TIADA KES (PATUH)": ("#e0f2fe", "#075985"),
+                    "TIDAK TERCAPAI": ("#fee2e2", "#991b1b"),
+                }
+            }
+            st.markdown(
+                build_ai_hover_card_html(
+                    "qa_poa_tbl",
+                    "📋 Jadual Pencapaian KPI POA CDC 2026",
+                    df_to_styled_html_table(df_poa_kpis, badge_cols=poa_b),
+                    "📋 Pematuhan Pelan Tindakan CDC 2026",
+                    "Mengukur kepantasan tindakan KRM/Tifoid ≤24j, HFMD ≤72j, Measles ≤48j, Leptospirosis ≤7h & Laporan Akhir Wabak.",
+                    "Pencapaian (%) = (Kes Patuh SLA ÷ Jumlah Kes Layak) × 100",
+                    f"Tindakan Global ≤72 Jam: <b>{poa_meta['sla_72j_pct']}%</b> ({poa_meta['sla_72j_num']:,}/{poa_meta['sla_72j_den']:,}; >72j: <b>{poa_meta['sla_72j_late']}</b>)",
+                    f"<b>📌 Kesimpulan:</b> Sebanyak <b>{poa_meta['n_achieved']}/{poa_meta['n_total_ind']} indikator POA</b> mencapai sasaran.",
+                ),
+                unsafe_allow_html=True,
+            )
+        with c_qa2:
+            if not df_poa_kpis.empty:
+                fig_qp = go.Figure()
+                fig_qp.add_trace(go.Bar(
+                    x=df_poa_kpis["Kod"],
+                    y=df_poa_kpis["Pencapaian (%)"],
+                    marker_color=["#ef4444" if s == "TIDAK TERCAPAI" else "#10b981" for s in df_poa_kpis["Status POA"]],
+                    text=df_poa_kpis["Pencapaian (%)"].apply(lambda v: f"{v:.1f}%"),
+                    textposition="outside",
+                    name="Pencapaian (%)",
+                ))
+                fig_qp.add_trace(go.Scatter(
+                    x=df_poa_kpis["Kod"],
+                    y=df_poa_kpis["Sasaran (%)"],
+                    mode="lines+markers",
+                    line=dict(color="#0f172a", width=2.2, dash="dash"),
+                    name="Sasaran POA (%)",
+                ))
+                fig_qp.update_yaxes(range=[0, 115])
+                fig_qp.update_layout(height=320, margin=dict(t=14, b=10, l=10, r=10), paper_bgcolor="rgba(255,255,255,0.75)", plot_bgcolor="rgba(255,255,255,0.55)")
+                st.plotly_chart(fig_qp, use_container_width=True, key="qa_poa_bar_tdpb")
+    else:
+        lok_nm = lok_sum.get("lokaliti", "Lokaliti / Premis Dipilih")
+        dis_dom = lok_sum.get("penyakit_dominan", "Penyakit Berjangkit")
+        kluster_u = lok_sum.get("kluster_utama", "Premis / Lokaliti")
+        plan_df = pd.DataFrame([
+            {
+                "Keutamaan": "KEUTAMAAN 1 (SLA ≤72J)",
+                "Tindakan Operasi": "Selesaikan Kes BAT & Daftar Notifikasi >72 Jam (Merah)",
+                "Sasaran Spesifik": f"Kes >72j semasa: {poa_meta['sla_72j_late']} kes (Kadar Patuh: {poa_meta['sla_72j_pct']}%)",
+                "Rujukan": "Garis Panduan T-DPB & POA CDC 2026",
+            },
+            {
+                "Keutamaan": "KEUTAMAAN 2 (SIASATAN)",
+                "Tindakan Operasi": f"Siasatan Lapangan, Pengesanan Kontak & Sanitasi ({dis_dom})",
+                "Sasaran Spesifik": f"{lok_nm} — Fokus: {kluster_u}",
+                "Rujukan": "2× Tempoh Inkubasi & Akta 342",
+            },
+            {
+                "Keutamaan": "KEUTAMAAN 3 (AUDIT)",
+                "Tindakan Operasi": "Penguatkuasaan Seksyen 10(2) Akta 342 & Penghantaran Laporan Akhir Wabak",
+                "Sasaran Spesifik": f"{len(df_off_sum)} fasiliti lewat notifikasi (>24j)",
+                "Rujukan": "SLA Laporan +10h U6 / +25h JKN",
+            },
+        ])
+        with c_qa1:
+            p_badge = {
+                "Keutamaan": {
+                    "KEUTAMAAN 1 (SLA ≤72J)": ("#fee2e2", "#991b1b"),
+                    "KEUTAMAAN 2 (SIASATAN)": ("#fef3c7", "#92400e"),
+                    "KEUTAMAAN 3 (AUDIT)": ("#e0f2fe", "#075985"),
+                }
+            }
+            st.markdown(
+                build_ai_hover_card_html(
+                    "qa_plan_tbl",
+                    f"🎯 Pelan Tindakan Taktikal CDC & Survelan: {lok_nm}",
+                    df_to_styled_html_table(plan_df, badge_cols=p_badge),
+                    "🎯 Matriks Tindakan Berpandukan POA CDC 2026",
+                    "Menyusun tindakan segera PPKP mengikut keutamaan SLA 24j/48j/72j, kawalan institusi & penguatkuasaan Akta 342.",
+                    "SLA Tindakan = Tkh Tindakan Akhir − Tkh Input Notifikasi ≤ 3 Hari (72 Jam)",
+                    f"Lokaliti: <b>{html.escape(lok_nm)}</b> | Penyakit Utama: <b>{html.escape(dis_dom)}</b>",
+                    f"<b>📌 Kesimpulan:</b> Utamakan penyelesaian kes tertunggak & kawalan kluster di <b>{html.escape(kluster_u)}</b>.",
+                ),
+                unsafe_allow_html=True,
+            )
+        with c_qa2:
+            if not df_active_risk.empty:
+                top_r = df_active_risk.head(8).sort_values("Skor Risiko", ascending=True)
+                fig_rk = px.bar(
+                    top_r,
+                    x="Skor Risiko",
+                    y="Lokaliti",
+                    orientation="h",
+                    color="Tahap Risiko",
+                    text="Skor Risiko",
+                    color_discrete_map={"KRITIKAL": "#dc2626", "TINGGI": "#f59e0b", "SEDERHANA": "#0ea5e9"},
+                )
+                fig_rk.update_traces(textposition="outside")
+                fig_rk.update_xaxes(range=[0, 114])
+                fig_rk.update_layout(height=320, margin=dict(t=14, b=10, l=10, r=10), yaxis_title="", paper_bgcolor="rgba(255,255,255,0.75)", plot_bgcolor="rgba(255,255,255,0.55)")
+                st.plotly_chart(fig_rk, use_container_width=True, key="qa_rk_bar_tdpb")
+
+    if embedded_api_key:
+        fact_packet = {
+            "tarikh_laporan": fmt_date_short(anchor_date),
+            "penyakit_fokus": f_dis,
+            "kecerunan_mingguan": round(slope, 2),
+            "ramalan_4_minggu_95CI": df_forecast.to_dict(orient="records") if not df_forecast.empty else [],
+            "kpi_poa_cdc_2026": df_poa_kpis.to_dict(orient="records") if not df_poa_kpis.empty else [],
+            "pematuhan_72_jam": poa_meta,
+            "fasiliti_lewat_akta342": df_off_sum.head(8).to_dict(orient="records") if not df_off_sum.empty else [],
+            "risiko_wabak_tertinggi": df_active_risk.head(8).to_dict(orient="records") if not df_active_risk.empty else [],
+            "ringkasan_lokaliti": lok_sum,
+        }
+        cache_k = f"{question.strip()}|{fmt_date_short(anchor_date)}|{f_dis}|{lok_sum.get('lokaliti', '')}"
+        if "ai_tdpb_cache" not in st.session_state:
+            st.session_state.ai_tdpb_cache = {}
+        if cache_k in st.session_state.ai_tdpb_cache:
+            txt_ai, lbl_ai = st.session_state.ai_tdpb_cache[cache_k]
+            err_c = None
+        else:
+            sys_p = (
+                "Anda ialah Pakar Epidemiologi Unit Survelan & CDC Pejabat Kesihatan Cheras (PKC). "
+                "Jawab dalam Bahasa Melayu yang padat, profesional dan HANYA berdasarkan angka dalam JSON DATA_SAHIH. "
+                "Jangan reka sebarang angka di luar JSON."
+            )
+            usr_p = f"DATA_SAHIH:\n{json.dumps(fact_packet, ensure_ascii=False, indent=2)}\n\nSOALAN: {question}"
+            txt_ai, lbl_ai, err_c = call_gemini_thinking_free_tier(embedded_api_key, sys_p, usr_p)
+            if txt_ai and lbl_ai:
+                st.session_state.ai_tdpb_cache[cache_k] = (txt_ai, lbl_ai)
+
+        if txt_ai:
+            st.caption(f"⚙️ Ulasan Tambahan AI: **{lbl_ai} (100% Grounded pada DATA_SAHIH)**")
+            st.markdown(txt_ai)
+        elif err_c == 429:
+            st.warning("⚠️ Kuota percuma harian Gemini dicapai sementara waktu. Jadual & graf di atas dijana 100% secara deterministik oleh Enjin Statistik T-DPB.")
+        else:
+            st.caption("⚙️ Sumber Analisis: **Enjin Statistik Deterministik T-DPB (100% Data-Driven, Sifar Halusinasi)**")
+    else:
+        st.caption("⚙️ Sumber Analisis: **Enjin Statistik Deterministik T-DPB (100% Data-Driven, Sifar Halusinasi)**")
+
+
+        # =========================================================
+# PENGURUSAN STATE, MUAT NAIK DWI-FAIL & BAR KAWALAN EKSEKUTIF
+# =========================================================
+VIEW_DAILY = "📋 Status Harian, Pipeline & Peta GPS"
+VIEW_LOCALITY = "📍 Analisis Lokaliti, Institusi & Trend"
+VIEW_AI = "🧠 Pusat Analisis AI, POA CDC & Audit"
+
+if "selected_lokaliti" not in st.session_state:
+    st.session_state.selected_lokaliti = None
+if "selected_disease" not in st.session_state:
+    st.session_state.selected_disease = "SEMUA PENYAKIT"
+if "active_workspace_view" not in st.session_state:
+    st.session_state.active_workspace_view = VIEW_DAILY
+if "scroll_to_view_top" not in st.session_state:
+    st.session_state.scroll_to_view_top = False
+if "ai_custom_question" not in st.session_state:
+    st.session_state.ai_custom_question = (
+        "Jana pelan tindakan taktikal CDC & Survelan berdasarkan pematuhan POA 2026 dan risiko wabak semasa."
+    )
+
+
+def set_workspace_view(view_name):
+    st.session_state.active_workspace_view = view_name
+
+
+def jump_to_lokaliti_and_disease(lokaliti, penyakit="SEMUA PENYAKIT"):
+    st.session_state.selected_lokaliti = lokaliti
+    if penyakit and penyakit != "-":
+        st.session_state.selected_disease = penyakit
+    st.session_state.active_workspace_view = VIEW_LOCALITY
+    st.session_state.scroll_to_view_top = True
+
+
+def set_lokaliti_only(lokaliti):
+    st.session_state.selected_lokaliti = lokaliti
+    st.session_state.active_workspace_view = VIEW_LOCALITY
+    st.session_state.scroll_to_view_top = True
+
+
+def on_quick_search_select():
+    chosen = st.session_state.get("main_quick_search_lokaliti")
+    if chosen and chosen != "-- Taip atau Pilih Lokaliti / Institusi untuk Analisis --":
+        st.session_state.selected_lokaliti = chosen
+        st.session_state.active_workspace_view = VIEW_LOCALITY
+        st.session_state.scroll_to_view_top = True
+
+
+def set_chart_year_range(state_key, start_yr, end_yr):
+    st.session_state[state_key] = (start_yr, end_yr)
+
+
+def set_ai_prompt(prompt_text):
+    st.session_state.ai_custom_question = prompt_text
+
+
+today_my = get_today_malaysia()
+base_enotis, base_local, base_names = load_repo_baseline_files()
+
+if not base_names:
+    st.markdown(
+        f"""
+        <div class="lg-landing-stage">
+            <div class="lg-eyebrow"><span class="lg-live-dot"></span> PEJABAT KESIHATAN CHERAS • UNIT SURVELAN & CDC • {fmt_date_short(today_my)}</div>
+            <h1 class="lg-hero-title">🛡️ Dashboard T-DPB, PKC (Executive Intelligence)</h1>
+            <p class="lg-hero-sub">Transformasi Data Penyakit Berjangkit: Pemantauan Harian e-Notifikasi & Pangkalan Data In-House CDC/Survelan, SLA 72 Jam, Wabak Institusi & POA 2026.</p>
+            <div class="lg-pill-row">
+                <span class="lg-feature-pill">📥 Gabungan Automatik Fail ENOTIS + Buku Kerja In-House CDC/Survelan</span>
+                <span class="lg-feature-pill">🔴 Amaran Hari Tindakan >72 Jam & Senarai Nama Kes Boleh Klik/Skrol</span>
+                <span class="lg-feature-pill">🧠 Ramalan 95% CI, Purata Bergerak 5-Minggu & Audit Akta 342</span>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+else:
+    st.markdown(
+        f"""
+        <div class="lg-banner">
+            <div class="lg-eyebrow"><span class="lg-live-dot"></span> PANGKALAN DATA SEJARAH AKTIF • {", ".join(html.escape(n) for n in base_names)}</div>
+            <h1 class="lg-hero-title">🛡️ Dashboard T-DPB, PKC (Executive Intelligence)</h1>
+            <p class="lg-hero-sub">Seret & lepas fail harian ENOTIS dan buku kerja tempatan CDC & Survelan di bawah untuk penyatuan langsung.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+uploaded_files = st.file_uploader(
+    "Seret & Lepas (Drag & Drop) Kedua-dua Fail: (1) ENOTIS (.xls/.xlsx/.csv) DAN (2) Data Local CDC & Survelan (.xlsx)",
+    type=["xlsx", "xls", "csv"],
+    accept_multiple_files=True,
+)
+
+if uploaded_files or base_enotis or base_local:
+    try:
+        enotis_all = list(base_enotis)
+        local_all = list(base_local)
+        up_enotis_names, up_local_names = [], []
+
+        for uf in (uploaded_files or []):
+            parsed = read_any_surveillance_bytes(uf.getvalue(), uf.name)
+            if parsed["kind"] == "enotis":
+                enotis_all.append(parsed["df"])
+                up_enotis_names.append(uf.name)
+            else:
+                local_all.append(parsed["bundle"])
+                up_local_names.append(uf.name)
+
+        df_all_cases, df_all_outbreaks, df_closures_342, df_enf_342, data_ref_date = (
+            build_unified_surveillance_dataset(enotis_all, local_all, today_my)
+        )
+
+        if uploaded_files:
+            src_tags = []
+            if up_enotis_names:
+                src_tags.append(f"ENOTIS: `{', '.join(up_enotis_names)}`")
+            if up_local_names:
+                src_tags.append(f"In-House CDC/Survelan: `{', '.join(up_local_names)}`")
+            st.success(
+                f"✅ **Data Disatukan Tanpa Duplikasi:** {' + '.join(src_tags)} — **{len(df_all_cases):,} rekod kes** & **{len(df_all_outbreaks):,} rekod wabak** sedia dianalisis."
+            )
+
+        # --- BAR KAWALAN SKOP UNIT, MOD PRIVASI NAMA/KP & CETAK PDF ---
+        ctrl_c1, ctrl_c2, ctrl_c3, ctrl_c4 = st.columns([1.65, 1.15, 0.95, 0.85])
+        with ctrl_c1:
+            unit_scope_label = st.selectbox(
+                "🛡️ Skop Pemantauan Unit:",
+                options=[
+                    "Unit CDC & Survelan Sahaja (VPD, FWBD, Zoonosis & Survelan)",
+                    "Semua Unit PK Cheras (Mod Buletin Penuh: +Vektor, Tibi & HIV/STI)",
+                ],
+                index=0,
+                key="tdpb_unit_scope_box",
+            )
+        only_cdc_scope = "Unit CDC & Survelan Sahaja" in unit_scope_label
+
+        if only_cdc_scope and not df_all_cases.empty:
+            df = df_all_cases[df_all_cases["Sub_Unit"].isin(CDC_CORE_SUBUNITS)].copy()
+        else:
+            df = df_all_cases.copy()
+
+        if only_cdc_scope and not df_all_outbreaks.empty:
+            df_ob = df_all_outbreaks[df_all_outbreaks["Sub_Unit"].isin(CDC_CORE_SUBUNITS)].copy()
+        else:
+            df_ob = df_all_outbreaks.copy()
+
+        with ctrl_c2:
+            sub_opts = ["SEMUA SUB-UNIT"] + sorted(df["Sub_Unit"].dropna().unique().tolist()) if not df.empty else ["SEMUA SUB-UNIT"]
+            sel_subunit = st.selectbox("📂 Tapis Sub-Unit:", options=sub_opts, index=0, key="tdpb_subunit_filter")
+            if sel_subunit != "SEMUA SUB-UNIT" and not df.empty:
+                df = df[df["Sub_Unit"] == sel_subunit].copy()
+                if not df_ob.empty:
+                    df_ob = df_ob[df_ob["Sub_Unit"] == sel_subunit].copy()
+
+        with ctrl_c3:
+            st.markdown("<div style='height:26px;'></div>", unsafe_allow_html=True)
+            privacy_on = st.toggle(
+                "🔒 Lindungi Nama/KP",
+                value=True,
+                help="Aktif (Lalai): Nama & No. KP disamarkan untuk keselamatan skrin awam. Matikan untuk paparan penuh PPKP semasa Epid Review.",
+                key="tdpb_privacy_toggle",
+            )
+
+        with ctrl_c4:
+            st.markdown("<div style='height:24px;'></div>", unsafe_allow_html=True)
+            if st.button("🖨️ Cetak / PDF", key="tdpb_print_btn", use_container_width=True):
+                components.html("<script>window.parent.print();</script>", height=0)
+
+        embedded_gemini_key = get_embedded_gemini_key()
+
+        # =========================================================
+        # 5 KAD KPI EKSEKUTIF LIQUID-GLASS (BOLEH HOVER & KLIK PIN SENARAI NAMA)
+        # =========================================================
+        curr_yr = int(data_ref_date.year)
+        df_yr = df[df["Epid_Tahun"] == curr_yr].copy() if not df.empty else pd.DataFrame()
+        if df_yr.empty and not df.empty:
+            df_yr = df.copy()
+            yr_disp = "Keseluruhan"
+        else:
+            yr_disp = str(curr_yr)
+
+        df_today = df_yr[df_yr["Tkh_Input"].dt.normalize() == data_ref_date].copy() if (not df_yr.empty and df_yr["Tkh_Input"].notna().any()) else pd.DataFrame()
+        max_me_yr = int(df_yr["Epid_Minggu"].dropna().max()) if (not df_yr.empty and df_yr["Epid_Minggu"].notna().any()) else 1
+        df_curr_me = df_yr[df_yr["Epid_Minggu"] == max_me_yr].copy() if not df_yr.empty else pd.DataFrame()
+
+        tot_notif_yr = len(df_yr)
+        tot_notif_day = len(df_today)
+        tot_notif_me = len(df_curr_me)
+
+        df_dk_yr = df_yr[df_yr["Status_Kes"] == "DAFTAR KES"] if not df_yr.empty else pd.DataFrame()
+        df_ab_yr = df_yr[df_yr["Status_Kes"] == "ABAI"] if not df_yr.empty else pd.DataFrame()
+        df_pi_yr = df_yr[df_yr["Status_Kes"] == "PINDAH"] if not df_yr.empty else pd.DataFrame()
+        df_pend_yr = df_yr[df_yr["Status_Kes"].isin(["BELUM AMBIL TINDAKAN", "DAFTAR NOTIFIKASI"])] if not df_yr.empty else pd.DataFrame()
+        df_gt72_yr = df_yr[df_yr["Lewat_72Jam"]] if not df_yr.empty else pd.DataFrame()
+
+        n_ob_yr = len(df_ob[df_ob["Epid_Tahun"] == curr_yr]) if not df_ob.empty else 0
+        n_ob_act = int((df_ob["Status_Wabak"] == "AKTIF").sum()) if not df_ob.empty else 0
+        n_ob_belum_lap = int((df_ob["Status_Laporan"] == "BELUM").sum()) if not df_ob.empty else 0
+        n_hp_yr = int(df_yr[df_yr["High_Priority"] & (df_yr["Status_Kes"] != "ABAI")].shape[0]) if not df_yr.empty else 0
+
+        top_poa_df, top_poa_meta = compute_poa_cdc_summary(df_yr, df_ob)
+        sla72_pct = top_poa_meta["sla_72j_pct"]
+
+        ek1, ek2, ek3, ek4, ek5 = st.columns(5)
+        with ek1:
+            su_brk = " • ".join(f"{k}: <b>{v:,}</b>" for k, v in df_yr["Sub_Unit"].value_counts().head(4).items()) if not df_yr.empty else "-"
+            st.markdown(
+                build_glass_kpi_html(
+                    label=f"Jumlah Notifikasi ({yr_disp})",
+                    value_str=f"{tot_notif_yr:,}",
+                    sub_str=f"Harian ({fmt_date_short(data_ref_date)}): <b>{tot_notif_day}</b> • ME{max_me_yr:02d}: <b>{tot_notif_me}</b>",
+                    tooltip_title=f"📥 Jumlah Notifikasi Penyakit Berjangkit ({yr_disp})",
+                    relevance_html="Memantau beban kemasukan semua kes penyakit berjangkit harian dan mingguan merentas e-Notifikasi serta laporan In-House (Email/WhatsApp/Sentinel).",
+                    formula_html="Jumlah Notifikasi = BAT + Daftar Notifikasi + Daftar Kes + Abai + Pindah",
+                    current_calc_html=f"<b>Pecahan Sub-Unit ({yr_disp}):</b><br>{su_brk}",
+                    extra_linelist_html=build_scrollable_case_linelist_html(
+                        df_today if not df_today.empty else df_curr_me.head(40),
+                        privacy_on,
+                        f"Notifikasi Terkini ({'Tarikh ' + fmt_date_short(data_ref_date) if not df_today.empty else f'ME{max_me_yr:02d}'})",
+                    ),
+                ),
+                unsafe_allow_html=True,
+            )
+        with ek2:
+            st.markdown(
+                build_glass_kpi_html(
+                    label=f"Daftar Kes vs Abai ({yr_disp})",
+                    value_str=f"{len(df_dk_yr):,}",
+                    sub_str=f"Abai: <b>{len(df_ab_yr):,}</b> • Pindah: <b>{len(df_pi_yr):,}</b>",
+                    tooltip_title="✅ Kes Disahkan (Daftar Kes) vs Kes Abai / Pindah",
+                    relevance_html="Membezakan beban kes penyakit berjangkit sebenar yang memenuhi definisi kes (Daftar Kes) daripada kes disaring keluar (Abai) atau dipindahkan ke PKD lain.",
+                    formula_html="Kadar Daftar Kes = (Bil. Daftar Kes ÷ Jumlah Notifikasi) × 100",
+                    current_calc_html=f"<b>Semasa ({yr_disp}):</b> <b>{len(df_dk_yr):,} Daftar Kes</b> ({(len(df_dk_yr)/max(tot_notif_yr,1))*100:.1f}%), <b>{len(df_ab_yr):,} Abai</b>, <b>{len(df_pi_yr):,} Pindah</b>.",
+                    accent_color="#0369a1",
+                    extra_linelist_html=build_scrollable_case_linelist_html(
+                        df_dk_yr.sort_values("Tkh_Input", ascending=False).head(40),
+                        privacy_on,
+                        "40 Kes Daftar Terkini",
+                    ),
+                ),
+                unsafe_allow_html=True,
+            )
+        with ek3:
+            n_pend_tot = len(df_pend_yr)
+            n_gt72_tot = len(df_gt72_yr)
+            st.markdown(
+                build_glass_kpi_html(
+                    label="Tindakan >72 Jam / Pending",
+                    value_str=f"{n_gt72_tot:,}",
+                    sub_str=f"Pending (BAT/Daftar Notif): <b>{n_pend_tot:,}</b>",
+                    tooltip_title="🔴 Amaran Hari Tindakan Melebihi 72 Jam (>3 Hari) & Kes Pending",
+                    relevance_html="Mengesan kes yang mengambil masa melebihi 72 jam (>3 hari) dari Tarikh Input Notifikasi hingga Daftar Kes/Abai (diwarnakan MERAH) serta kes yang masih belum selesai diambil tindakan.",
+                    formula_html="Hari Tindakan = (Tkh Daftar Kes / Abai / Semasa) − Tkh Input Notifikasi > 3 Hari",
+                    current_calc_html=f"<b>Status Semasa:</b> <b>{n_gt72_tot:,} kes >72 jam</b> | Masih Pending (BAT + Daftar Notif): <b>{n_pend_tot:,} kes</b>.",
+                    accent_color="#dc2626" if (n_gt72_tot > 0 or n_pend_tot > 0) else "#059669",
+                    extra_linelist_html=build_scrollable_case_linelist_html(
+                        df_pend_yr if not df_pend_yr.empty else df_gt72_yr.head(45),
+                        privacy_on,
+                        "Senarai Kes Pending / Lewat >72 Jam (Klik untuk Pin & Skrol)",
+                    ),
+                ),
+                unsafe_allow_html=True,
+            )
+        with ek4:
+            st.markdown(
+                build_glass_kpi_html(
+                    label=f"Wabak & Keutamaan ({yr_disp})",
+                    value_str=f"{n_ob_yr:,}",
+                    sub_str=f"Aktif: <b>{n_ob_act}</b> • Lap. Belum: <b>{n_ob_belum_lap}</b> • High-Prio: <b>{n_hp_yr}</b>",
+                    tooltip_title="🚨 Kejadian Wabak, Kes Keutamaan Tinggi & Laporan Akhir",
+                    relevance_html="Memantau jumlah wabak tahunan, wabak yang masih aktif dalam tempoh 2× inkubasi, kes berkeutamaan tinggi (Mpox, Difteria, Kolera, Measles, Polio), dan laporan akhir wabak yang belum dihantar.",
+                    formula_html="Jumlah Wabak Buku Kerja + Kes High-Priority Aktif",
+                    current_calc_html=f"<b>Rekod {yr_disp}:</b> <b>{n_ob_yr} wabak</b> ({n_ob_act} Aktif, {max(n_ob_yr - n_ob_act, 0)} Tamat) | <b>{n_ob_belum_lap} Laporan Akhir Belum Hantar</b>.",
+                    accent_color="#e11d48" if (n_ob_act > 0 or n_ob_belum_lap > 0) else "#059669",
+                ),
+                unsafe_allow_html=True,
+            )
+        with ek5:
+            st.markdown(
+                build_glass_kpi_html(
+                    label="Pematuhan SLA ≤72j & POA",
+                    value_str=f"{sla72_pct:.1f}%",
+                    sub_str=f"POA Tercapai: <b>{top_poa_meta['n_achieved']}/{top_poa_meta['n_total_ind']} indikator</b>",
+                    tooltip_title="⏱️ Pematuhan Tindakan ≤72 Jam & Pelan Tindakan CDC 2026",
+                    relevance_html="Mengukur peratus keseluruhan notifikasi penyakit berjangkit yang diselesaikan dalam tempoh ≤72 jam (≤3 hari) serta bilangan indikator rasmi POA CDC 2026 yang mencapai sasaran KKM/JKN.",
+                    formula_html="(Bil. Kes Tindakan ≤3 Hari ÷ Jumlah Notifikasi) × 100",
+                    current_calc_html=f"<b>Pencapaian Semasa:</b> <b>{top_poa_meta['sla_72j_num']:,}/{top_poa_meta['sla_72j_den']:,} kes ({sla72_pct:.1f}%)</b> patuh ≤72 jam | <b>{top_poa_meta['n_achieved']} daripada {top_poa_meta['n_total_ind']}</b> indikator POA tercapai.",
+                    accent_color="#059669" if sla72_pct >= 90.0 else "#d97706",
+                ),
+                unsafe_allow_html=True,
+            )
+
+        # --- BAR CARIAN PANTAS LOKALITI / INSTITUSI & TAPIS PENYAKIT ---
+        srch_c1, srch_c2 = st.columns([1.25, 2.55])
+        with srch_c1:
+            avail_diseases = ["SEMUA PENYAKIT"] + sorted(df["Penyakit"].dropna().unique().tolist()) if not df.empty else ["SEMUA PENYAKIT"]
+            if st.session_state.selected_disease not in avail_diseases:
+                st.session_state.selected_disease = "SEMUA PENYAKIT"
+            sel_dis_global = st.selectbox(
+                "🦠 Fokus Penyakit (Untuk Trend & Analisis):",
+                options=avail_diseases,
+                index=avail_diseases.index(st.session_state.selected_disease),
+                key="tdpb_global_disease_box",
+            )
+            st.session_state.selected_disease = sel_dis_global
+
+        lok_from_cases = set(df["Lokaliti"].dropna().unique()) if not df.empty else set()
+        lok_from_ob = set(df_ob["Lokaliti"].dropna().unique()) if not df_ob.empty else set()
+        all_lok_list = sorted([lk for lk in lok_from_cases.union(lok_from_ob) if lk and lk != "TIADA LOKALITI"])
+
+        with srch_c2:
+            st.selectbox(
+                "🔍 Carian Pantas Lokaliti / Sekolah / Taska / Premis:",
+                options=["-- Taip atau Pilih Lokaliti / Institusi untuk Analisis --"] + all_lok_list,
+                index=0,
+                key="main_quick_search_lokaliti",
+                on_change=on_quick_search_select,
+            )
+
+        if all_lok_list and st.session_state.selected_lokaliti not in all_lok_list:
+            st.session_state.selected_lokaliti = all_lok_list[0]
+        pilihan_lokaliti = st.session_state.selected_lokaliti
+        df_lok = df[df["Lokaliti"] == pilihan_lokaliti].copy() if (pilihan_lokaliti and not df.empty) else pd.DataFrame()
+
+        # =========================================================
+        # NAVIGASI 3 RUANG KERJA LIQUID-GLASS (STATE-DRIVEN)
+        # =========================================================
+        st.markdown('<div id="dw-workspace-top-anchor"></div>', unsafe_allow_html=True)
+        if st.session_state.scroll_to_view_top:
+            st.session_state.scroll_to_view_top = False
+            components.html(
+                """
+                <script>
+                setTimeout(function() {
+                    const el = window.parent.document.getElementById('dw-workspace-top-anchor');
+                    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 100);
+                </script>
+                """,
+                height=0,
+            )
+
+        nav_c1, nav_c2, nav_c3 = st.columns(3)
+        with nav_c1:
+            st.button(
+                VIEW_DAILY,
+                key="nav_btn_daily",
+                type="primary" if st.session_state.active_workspace_view == VIEW_DAILY else "secondary",
+                on_click=set_workspace_view,
+                args=(VIEW_DAILY,),
+                use_container_width=True,
+            )
+        with nav_c2:
+            st.button(
+                VIEW_LOCALITY,
+                key="nav_btn_locality",
+                type="primary" if st.session_state.active_workspace_view == VIEW_LOCALITY else "secondary",
+                on_click=set_workspace_view,
+                args=(VIEW_LOCALITY,),
+                use_container_width=True,
+            )
+        with nav_c3:
+            st.button(
+                VIEW_AI,
+                key="nav_btn_ai",
+                type="primary" if st.session_state.active_workspace_view == VIEW_AI else "secondary",
+                on_click=set_workspace_view,
+                args=(VIEW_AI,),
+                use_container_width=True,
+            )
+
+        st.markdown("---")
+
+        # =========================================================
+        # WORKSPACE 1: STATUS HARIAN, PIPELINE SUB-UNIT, WABAK WHATSAPP & PETA GPS
+        # =========================================================
+        if st.session_state.active_workspace_view == VIEW_DAILY:
+            bar_c1, bar_c2, bar_c3, bar_c4 = st.columns([1.55, 1.55, 1.35, 1.15])
+            with bar_c4:
+                sel_rep_date = st.date_input(
+                    "📅 Tarikh Rujukan Harian:",
+                    value=data_ref_date.date(),
+                    key=f"tdpb_rep_dt_{data_ref_date.strftime('%Y%m%d')}",
+                )
+            active_rep_ts = pd.Timestamp(sel_rep_date).normalize()
+
+            with bar_c3:
+                pipe_scope = st.selectbox(
+                    "🗂️ Skop Jadual Pipeline Kes:",
+                    options=[
+                        f"Kumulatif Tahun {curr_yr}",
+                        f"Minggu Epid Terkini (ME{max_me_yr:02d})",
+                        f"Harian ({fmt_date_short(active_rep_ts)})",
+                    ],
+                    index=0,
+                    key="tdpb_pipe_scope_mode",
+                )
+
+            df_sw_akt, df_sw_tmt, df_sw_blm = build_survelan_wabak_tables(df_ob, df, active_rep_ts)
+            sw_png_bytes = render_survelan_wabak_png(df_sw_akt, df_sw_tmt, df_sw_blm, active_rep_ts)
+            sw_html, sw_click_rows = render_survelan_wabak_html(df_sw_akt, df_sw_tmt, df_sw_blm, active_rep_ts)
+
+            with bar_c1:
+                st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+                st.download_button(
+                    label="📸 Muat Turun PNG Status Wabak (WhatsApp)",
+                    data=sw_png_bytes,
+                    file_name=f"Status_Wabak_TDPB_PKC_{active_rep_ts.strftime('%d-%m-%Y')}.png",
+                    mime="image/png",
+                    use_container_width=True,
+                )
+            with bar_c2:
+                st.markdown("<div style='height:28px;'></div>", unsafe_allow_html=True)
+                with st.popover("🖼️ Paparan Screenshot Penuh (WhatsApp)", use_container_width=True):
+                    st.caption("Klik kanan gambar di bawah dan pilih **Copy Image** untuk terus tampal ke WhatsApp kumpulan operasi PKC.")
+                    st.image(sw_png_bytes, use_container_width=True)
+
+            # 1. Radar Risiko Wabak & Keutamaan (4-Lajur Shimmer Grid)
+            radar_html, rk_click_items = render_front_risk_radar_html(df, df_ob, active_rep_ts)
+            if radar_html:
+                st.markdown(radar_html, unsafe_allow_html=True)
+
+            # 2. Jadual Pipeline Harian / ME / Kumulatif Mengikut Sub-Unit (Klik Angka -> Senarai Nama & >72j Merah)
+            if "Harian" in pipe_scope:
+                df_pipe_in = df[df["Tkh_Input"].dt.normalize() == active_rep_ts].copy()
+            elif "Minggu Epid" in pipe_scope:
+                df_pipe_in = df[(df["Epid_Tahun"] == curr_yr) & (df["Epid_Minggu"] == max_me_yr)].copy()
+            else:
+                df_pipe_in = df_yr.copy()
+
+            if sel_dis_global != "SEMUA PENYAKIT" and not df_pipe_in.empty:
+                df_pipe_in = df_pipe_in[df_pipe_in["Penyakit"] == sel_dis_global].copy()
+
+            st.markdown(render_subunit_pipeline_html(df_pipe_in, privacy_on, pipe_scope), unsafe_allow_html=True)
+
+            # 3. Jadual Status Wabak, Tamat & Laporan Akhir Belum Hantar
+            st.markdown(sw_html, unsafe_allow_html=True)
+
+            for idx_rk, (lok_r, peny_r) in enumerate(rk_click_items):
+                st.button(
+                    f"RK_JUMP_{idx_rk}",
+                    key=f"rk_jump_trigger_{idx_rk}",
+                    on_click=jump_to_lokaliti_and_disease,
+                    args=(lok_r, peny_r),
+                )
+            for idx_sw, (lok_s, peny_s) in enumerate(sw_click_rows):
+                st.button(
+                    f"SW_JUMP_{idx_sw}",
+                    key=f"sw_jump_trigger_{idx_sw}",
+                    on_click=jump_to_lokaliti_and_disease,
+                    args=(lok_s, peny_s),
+                )
+
+            if rk_click_items or sw_click_rows:
+                components.html(
+                    """
+                    <script>
+                    (function() {
+                        const doc = window.parent.document;
+                        function bindClicks() {
+                            const btns = doc.querySelectorAll('button');
+                            btns.forEach(b => {
+                                const t = (b.textContent || '').trim();
+                                if (t.startsWith('SW_JUMP_') || t.startsWith('RK_JUMP_')) {
+                                    const c = b.closest('[data-testid="stElementContainer"], .element-container') || b.parentElement;
+                                    if (c) c.style.cssText = 'position:absolute;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0.01;margin:0;padding:0;';
+                                }
+                            });
+                            doc.querySelectorAll('.sw-lok-link[data-sw-idx]').forEach(cell => {
+                                if (cell.dataset.swBound === '1') return;
+                                cell.dataset.swBound = '1';
+                                cell.addEventListener('click', function() {
+                                    const target = 'SW_JUMP_' + this.getAttribute('data-sw-idx');
+                                    for (const b of doc.querySelectorAll('button')) {
+                                        if ((b.textContent || '').trim() === target) { b.click(); break; }
+                                    }
+                                });
+                            });
+                            doc.querySelectorAll('.risk-exec-card[data-rk-idx]').forEach(card => {
+                                if (card.dataset.rkBound === '1') return;
+                                card.dataset.rkBound = '1';
+                                card.addEventListener('click', function() {
+                                    const target = 'RK_JUMP_' + this.getAttribute('data-rk-idx');
+                                    for (const b of doc.querySelectorAll('button')) {
+                                        if ((b.textContent || '').trim() === target) { b.click(); break; }
+                                    }
+                                });
+                            });
+                        }
+                        bindClicks();
+                        const tm = setInterval(bindClicks, 250);
+                        setTimeout(() => clearInterval(tm), 5000);
+                    })();
+                    </script>
+                    """,
+                    height=0,
+                )
+
+            # 4. Peta Interaktif Spatial GPS Kes & Kluster PK Cheras / WPKL
+            st.markdown("---")
+            st.subheader("🗺️ Peta Interaktif Taburan Spatial GPS Kes & Kluster (PK Cheras)")
+            df_gps = df[
+                df["Lat"].notna()
+                & df["Lng"].notna()
+                & (df["Lat"] > 1.0)
+                & (df["Lat"] < 8.0)
+                & (df["Lng"] > 99.0)
+                & (df["Lng"] < 120.0)
+            ].copy() if not df.empty else pd.DataFrame()
+
+            if not df_gps.empty:
+                mc1, mc2 = st.columns([2.2, 1.0])
+                with mc1:
+                    m_mode = st.radio(
+                        "Lapisan Peta GPS:",
+                        ["Daftar Kes & Pending Sahaja", "Semua Notifikasi (Termasuk Abai)"],
+                        horizontal=True,
+                        key="tdpb_gps_layer",
+                    )
+                with mc2:
+                    m_style = st.selectbox("Gaya Peta:", ["carto-positron", "open-street-map"], index=0, key="tdpb_gps_style")
+
+                if "Daftar Kes" in m_mode:
+                    df_gps = df_gps[df_gps["Status_Kes"].isin(["DAFTAR KES", "DAFTAR NOTIFIKASI", "BELUM AMBIL TINDAKAN"])]
+
+                if not df_gps.empty:
+                    lok_agg = df_gps.groupby(["Lokaliti", "Sub_Unit", "Penyakit"], as_index=False).agg(
+                        Lat=("Lat", "median"),
+                        Lng=("Lng", "median"),
+                        Jumlah_Kes=("Record_ID", "count"),
+                    )
+                    c_lat = float(lok_agg["Lat"].median())
+                    c_lng = float(lok_agg["Lng"].median())
+                    if hasattr(px, "scatter_map"):
+                        fig_m = px.scatter_map(
+                            lok_agg,
+                            lat="Lat",
+                            lon="Lng",
+                            color="Sub_Unit",
+                            size="Jumlah_Kes",
+                            size_max=26,
+                            center={"lat": c_lat, "lon": c_lng},
+                            zoom=11.8,
+                            map_style=m_style,
+                            hover_name="Lokaliti",
+                            hover_data={"Penyakit": True, "Jumlah_Kes": True, "Lat": ":.5f", "Lng": ":.5f"},
+                        )
+                    else:
+                        fig_m = px.scatter_mapbox(
+                            lok_agg,
+                            lat="Lat",
+                            lon="Lng",
+                            color="Sub_Unit",
+                            size="Jumlah_Kes",
+                            size_max=26,
+                            center={"lat": c_lat, "lon": c_lng},
+                            zoom=11.8,
+                            mapbox_style=m_style,
+                            hover_name="Lokaliti",
+                            hover_data={"Penyakit": True, "Jumlah_Kes": True, "Lat": ":.5f", "Lng": ":.5f"},
+                        )
+                    fig_m.update_layout(height=430, margin=dict(l=0, r=0, t=10, b=0), legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0))
+                    st.plotly_chart(fig_m, use_container_width=True, key="tdpb_main_gps_map")
+            else:
+                st.info("Tiada koordinat WGS84 ditemui dalam tapisan semasa (koordinat GPS tersedia dalam fail ENOTIS).")
+
+            # 5. Highlight Lokaliti / Institusi Beban Kes Tertinggi & Penutupan Premis Akta 342
+            st.markdown("---")
+            hl_c1, hl_c2 = st.columns([1.35, 1.0])
+            with hl_c1:
+                st.subheader("🏫 Lokaliti & Institusi Beban Kes Tertinggi (Klik untuk Analisis)")
+                df_valid_lok = df_yr[(df_yr["Status_Kes"] == "DAFTAR KES") & (df_yr["Lokaliti"] != "TIADA LOKALITI")] if not df_yr.empty else pd.DataFrame()
+                if not df_valid_lok.empty:
+                    top_loks = df_valid_lok.groupby(["Lokaliti", "Penyakit"]).size().reset_index(name="Kes").sort_values("Kes", ascending=False).head(8)
+                    l_cols = st.columns(2)
+                    for idx_l, (_, rl) in enumerate(top_loks.iterrows()):
+                        with l_cols[idx_l % 2]:
+                            st.button(
+                                f"{int(rl['Kes'])} Kes [{rl['Penyakit']}] — {rl['Lokaliti'][:36]}",
+                                key=f"top_lok_btn_{idx_l}",
+                                on_click=jump_to_lokaliti_and_disease,
+                                args=(rl["Lokaliti"], rl["Penyakit"]),
+                                use_container_width=True,
+                            )
+                else:
+                    st.caption("Tiada lokaliti berdaftar untuk dipaparkan.")
+
+            with hl_c2:
+                st.subheader("🔒 Rekod Penutupan Premis Akta 342")
+                if df_closures_342 is not None and not df_closures_342.empty:
+                    disp_cols = [c for c in ["MINGGU EPID", "TARIKH KEJADIAN", "JENIS PREMIS", "ALAMAT PREMIS", "NO RUJUKAN WABAK"] if c in df_closures_342.columns]
+                    st.dataframe(df_closures_342[disp_cols], use_container_width=True, hide_index=True, height=250)
+                else:
+                    st.info("Muat naik buku kerja tempatan CDC untuk melihat rekod Penutupan Premis Akta 342.")
+
+
+                    # =========================================================
+        # WORKSPACE 2: ANALISIS LOKALITI, INSTITUSI, TREND 5-MINGGU MA & SPATIAL
+        # =========================================================
+        elif st.session_state.active_workspace_view == VIEW_LOCALITY:
+            top_l1, top_l2, top_l3 = st.columns([1.15, 1.85, 1.2])
+            with top_l1:
+                st.markdown("<div style='height:26px;'></div>", unsafe_allow_html=True)
+                st.button(
+                    "⬅️ Kembali ke Status Harian",
+                    key="btn_back_daily_tdpb",
+                    on_click=set_workspace_view,
+                    args=(VIEW_DAILY,),
+                    use_container_width=True,
+                )
+            with top_l2:
+                if all_lok_list:
+                    cur_lok_idx = all_lok_list.index(pilihan_lokaliti) if pilihan_lokaliti in all_lok_list else 0
+                    chosen_lok_w2 = st.selectbox(
+                        "🏫 Pilih Lokaliti / Sekolah / Taska / Premis:",
+                        options=all_lok_list,
+                        index=cur_lok_idx,
+                        key="w2_lok_selector",
+                    )
+                    if chosen_lok_w2 != pilihan_lokaliti:
+                        st.session_state.selected_lokaliti = chosen_lok_w2
+                        st.rerun()
+            with top_l3:
+                lok_dis_opts = ["SEMUA PENYAKIT"] + (
+                    sorted(df_lok["Penyakit"].dropna().unique().tolist()) if not df_lok.empty else []
+                )
+                default_d_idx = lok_dis_opts.index(sel_dis_global) if sel_dis_global in lok_dis_opts else 0
+                sel_lok_dis = st.selectbox(
+                    "🦠 Tapis Penyakit di Lokaliti:",
+                    options=lok_dis_opts,
+                    index=default_d_idx,
+                    key="w2_dis_selector",
+                )
+
+            # --- GRAF TREND DAERAH MULTI-TAHUN (5-WEEK MOVING AVERAGE + PARAS ALERT & ACTION) ---
+            trend_target_dis = (
+                sel_lok_dis
+                if sel_lok_dis != "SEMUA PENYAKIT"
+                else (
+                    sel_dis_global
+                    if sel_dis_global != "SEMUA PENYAKIT"
+                    else (str(df_lok["Penyakit"].mode().iloc[0]) if not df_lok.empty else "HFMD")
+                )
+            )
+            st.subheader(f"📈 Tren Mingguan Daerah, Purata Bergerak 5-Minggu & Paras Amaran: {trend_target_dis}")
+
+            df_dis_all = df[
+                (df["Penyakit"] == trend_target_dis)
+                & (df["Status_Kes"].isin(["DAFTAR KES", "DAFTAR NOTIFIKASI"]))
+                & df["Epid_Tahun"].notna()
+                & df["Epid_Minggu"].notna()
+            ].copy() if not df.empty else pd.DataFrame()
+
+            if not df_dis_all.empty:
+                df_dis_all["_yr"] = df_dis_all["Epid_Tahun"].astype(int)
+                df_dis_all["_me"] = df_dis_all["Epid_Minggu"].astype(int).clip(1, 53)
+                yrs_avail = sorted(df_dis_all["_yr"].unique().tolist())
+                latest_yr = yrs_avail[-1]
+
+                me_axis = list(range(1, 54))
+                fig_tr = go.Figure()
+
+                # Plot tahun-tahun sejarah jika tersedia (2022–2025+)
+                hist_yrs = [y for y in yrs_avail if y != latest_yr]
+                palette_h = ["#94a3b8", "#38bdf8", "#818cf8", "#34d399"]
+                for idx_hy, hy in enumerate(hist_yrs[-4:]):
+                    s_hy = df_dis_all[df_dis_all["_yr"] == hy].groupby("_me").size()
+                    y_vals_h = [int(s_hy.get(m, 0)) for m in me_axis]
+                    fig_tr.add_trace(go.Scatter(
+                        x=me_axis,
+                        y=y_vals_h,
+                        mode="lines+markers",
+                        name=f"Kes {hy}",
+                        line=dict(color=palette_h[idx_hy % len(palette_h)], width=2),
+                        marker=dict(size=5),
+                    ))
+
+                # Plot tahun semasa & 5-Week Moving Average
+                s_cur = df_dis_all[df_dis_all["_yr"] == latest_yr].groupby("_me").size()
+                max_me_plot = int(s_cur.index.max()) if not s_cur.empty else 52
+                me_cur_axis = list(range(1, max_me_plot + 1))
+                y_cur = [int(s_cur.get(m, 0)) for m in me_cur_axis]
+                ma5_cur = pd.Series(y_cur).rolling(window=5, min_periods=1).mean().round(2).tolist()
+
+                fig_tr.add_trace(go.Scatter(
+                    x=me_cur_axis,
+                    y=y_cur,
+                    mode="lines+markers",
+                    name=f"Kes {latest_yr}",
+                    line=dict(color="#dc2626", width=3),
+                    marker=dict(size=7),
+                ))
+                fig_tr.add_trace(go.Scatter(
+                    x=me_cur_axis,
+                    y=ma5_cur,
+                    mode="lines",
+                    name="5-Week Moving Average",
+                    line=dict(color="#f59e0b", width=2.6, dash="solid"),
+                ))
+
+                # Paras Alert & Action (Preset PKC 2026 atau Mean + 1SD / +2SD dinamik)
+                meta_d = DISEASE_META.get(trend_target_dis, (None, 72, 14, False, None, None))
+                preset_alert, preset_action = meta_d[4], meta_d[5]
+                if preset_alert is not None and preset_action is not None:
+                    alert_v, action_v = float(preset_alert), float(preset_action)
+                    thr_src = "Paras Tetap Buletin PKC"
+                elif len(y_cur) >= 6:
+                    arr_ref = np.array(y_cur, dtype=float)
+                    alert_v = round(float(np.mean(arr_ref) + 1.0 * np.std(arr_ref)), 1)
+                    action_v = round(float(np.mean(arr_ref) + 2.0 * np.std(arr_ref)), 1)
+                    thr_src = "Dinamik (Mean + 1SD / +2SD)"
+                else:
+                    alert_v, action_v, thr_src = None, None, ""
+
+                if alert_v is not None and alert_v > 0:
+                    fig_tr.add_hline(
+                        y=alert_v,
+                        line_dash="dash",
+                        line_color="#10b981",
+                        line_width=1.8,
+                        annotation_text=f"Alert Line ({alert_v})",
+                        annotation_position="top left",
+                    )
+                if action_v is not None and action_v > 0:
+                    fig_tr.add_hline(
+                        y=action_v,
+                        line_dash="dot",
+                        line_color="#7f1d1d",
+                        line_width=2.0,
+                        annotation_text=f"Action / Epid Line ({action_v})",
+                        annotation_position="top right",
+                    )
+
+                fig_tr.update_layout(
+                    height=350,
+                    xaxis_title="Minggu Epidemiologi (ME 1 – ME 53)",
+                    yaxis_title="Bilangan Kes",
+                    margin=dict(t=18, b=10, l=10, r=10),
+                    paper_bgcolor="rgba(255,255,255,0.75)",
+                    plot_bgcolor="rgba(255,255,255,0.55)",
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+                )
+                st.plotly_chart(fig_tr, use_container_width=True, key=f"w2_dist_trend_{trend_target_dis}")
+
+                last_kes_v = y_cur[-1] if y_cur else 0
+                last_ma5_v = ma5_cur[-1] if ma5_cur else 0.0
+                st_alert_txt = (
+                    "MELEBIHI PARAS ACTION/EPID"
+                    if (action_v and last_kes_v >= action_v)
+                    else ("MELEBIHI ALERT LINE" if (alert_v and last_kes_v >= alert_v) else "DI BAWAH PARAS AMARAN")
+                )
+                st.markdown(
+                    render_ai_conclusion_box(
+                        f"Status Semasa Tren {trend_target_dis} (ME{max_me_plot:02d}/{latest_yr})",
+                        f"Minggu terkini merekodkan <b>{last_kes_v} kes</b> berbanding Purata Bergerak 5-Minggu (<b>{last_ma5_v:.1f} kes</b>) — "
+                        f"status semasa: <b>{st_alert_txt}</b> {f'({thr_src})' if thr_src else ''}.",
+                    ),
+                    unsafe_allow_html=True,
+                )
+
+            st.markdown("---")
+
+            # --- ANALISIS MENDALAM LOKALITI / INSTITUSI DIPILIH ---
+            df_lok_f = (
+                df_lok[df_lok["Penyakit"] == sel_lok_dis].copy()
+                if (not df_lok.empty and sel_lok_dis != "SEMUA PENYAKIT")
+                else df_lok.copy()
+            )
+            ob_lok = (
+                df_ob[df_ob["Lokaliti"] == pilihan_lokaliti].copy()
+                if (not df_ob.empty and pilihan_lokaliti)
+                else pd.DataFrame()
+            )
+            if sel_lok_dis != "SEMUA PENYAKIT" and not ob_lok.empty:
+                ob_lok = ob_lok[ob_lok["Penyakit"] == sel_lok_dis].copy()
+
+            st.header(f"📍 Analisis Lokaliti & Institusi: {pilihan_lokaliti or 'Tiada Pilihan'}")
+
+            if not ob_lok.empty:
+                ob_latest = ob_lok.iloc[-1]
+                st.markdown(
+                    f'<div class="ep-active-banner">'
+                    f'<span>🚨 <b>Rekod Wabak Rasmi ({html.escape(str(ob_latest["No_Rujukan"]))}):</b> '
+                    f'<span style="color:#0369a1;font-weight:800;">{html.escape(str(ob_latest["Penyakit"]))}</span> • '
+                    f'Premis: <b>{html.escape(str(ob_latest["Jenis_Premis"]))}</b></span>'
+                    f'<span>Status: <b>{html.escape(str(ob_latest["Status_Wabak"]))}</b> • '
+                    f'Kes: <b>{int(ob_latest["Bil_Kes"])}</b> / Terdedah: <b>{ob_latest["Terdedah"] if pd.notna(ob_latest["Terdedah"]) else "-"}</b> '
+                    f'(AR: <b>{ob_latest["Attack_Rate_Pct"] if pd.notna(ob_latest["Attack_Rate_Pct"]) else 0}%</b>) • '
+                    f'Laporan Akhir: <b>{html.escape(str(ob_latest["Status_Laporan"]))}</b></span>'
+                    f"</div>",
+                    unsafe_allow_html=True,
+                )
+
+            if not df_lok_f.empty:
+                n_tot_l = len(df_lok_f)
+                n_dk_l = int((df_lok_f["Status_Kes"] == "DAFTAR KES").sum())
+                n_gt72_l = int(df_lok_f["Lewat_72Jam"].sum())
+                c7_l = int((df_lok_f["Tkh_Input"] >= (data_ref_date - pd.Timedelta(days=6))).sum())
+                p7_l = int(
+                    (
+                        (df_lok_f["Tkh_Input"] >= (data_ref_date - pd.Timedelta(days=13)))
+                        & (df_lok_f["Tkh_Input"] <= (data_ref_date - pd.Timedelta(days=7)))
+                    ).sum()
+                )
+                mom_l = ((c7_l - p7_l) / max(p7_l, 1)) * 100.0
+                mom_l_str = f"+{c7_l} baharu" if (p7_l == 0 and c7_l > 0) else f"{mom_l:+.1f}%"
+
+                lk1, lk2, lk3, lk4 = st.columns(4)
+                with lk1:
+                    st.markdown(
+                        build_glass_kpi_html(
+                            "Jumlah Notifikasi Lokaliti",
+                            f"{n_tot_l:,}",
+                            f"Daftar Kes: <b>{n_dk_l:,}</b> • Abai: <b>{int((df_lok_f['Status_Kes']=='ABAI').sum())}</b>",
+                            "📋 Beban Kes di Lokaliti / Premis",
+                            "Jumlah kumulatif kes yang dilaporkan di lokaliti atau institusi ini.",
+                            "Count(Kes di Lokaliti)",
+                            f"<b>{n_tot_l} notifikasi</b> ({n_dk_l} Daftar Kes).",
+                            extra_linelist_html=build_scrollable_case_linelist_html(df_lok_f, privacy_on, f"Semua Kes di {pilihan_lokaliti}"),
+                        ),
+                        unsafe_allow_html=True,
+                    )
+                with lk2:
+                    n_ob_l = len(ob_lok)
+                    ar_txt = f"{ob_lok['Attack_Rate_Pct'].max():.1f}%" if (not ob_lok.empty and ob_lok["Attack_Rate_Pct"].notna().any()) else "-"
+                    st.markdown(
+                        build_glass_kpi_html(
+                            "Episod Wabak Premis",
+                            str(n_ob_l),
+                            f"Attack Rate Maks: <b>{ar_txt}</b>",
+                            "🏫 Rekod Wabak Institusi / Lokaliti",
+                            "Bilangan wabak rasmi yang didaftarkan di premis/lokaliti ini dalam buku kerja Wabak PKC.",
+                            "Attack Rate (%) = (Bil. Kes ÷ Jumlah Terdedah) × 100",
+                            f"<b>{n_ob_l} episod wabak</b> direkodkan (Attack Rate tertinggi: <b>{ar_txt}</b>).",
+                        ),
+                        unsafe_allow_html=True,
+                    )
+                with lk3:
+                    pct_ok_l = ((n_tot_l - n_gt72_l) / max(n_tot_l, 1)) * 100.0
+                    st.markdown(
+                        build_glass_kpi_html(
+                            "Tindakan >72 Jam (Merah)",
+                            str(n_gt72_l),
+                            f"Pematuhan ≤72j: <b>{pct_ok_l:.1f}%</b>",
+                            "⏱️ Ketepatan Masa Tindakan di Lokaliti",
+                            "Bilangan kes di lokaliti ini yang mengambil masa >72 jam (>3 hari) untuk diselesaikan.",
+                            "Hari Tindakan = Tkh Tindakan − Tkh Input > 3 Hari",
+                            f"<b>{n_gt72_l} kes</b> melebihi 72 jam ({pct_ok_l:.1f}% patuh ≤72j).",
+                            accent_color="#dc2626" if n_gt72_l > 0 else "#059669",
+                        ),
+                        unsafe_allow_html=True,
+                    )
+                with lk4:
+                    st.markdown(
+                        build_glass_kpi_html(
+                            "Momentum 7-Hari",
+                            mom_l_str,
+                            f"7H Kini: <b>{c7_l}</b> vs 7H Lalu: <b>{p7_l}</b>",
+                            "📈 Momentum Penularan 7-Hari",
+                            "Perubahan kemasukan kes baharu dalam 7 hari terakhir di lokaliti ini.",
+                            "((Kes_7H − Kes_7H_Lalu) ÷ max(Kes_7H_Lalu, 1)) × 100",
+                            f"7H Kini = <b>{c7_l} kes</b> vs 7H Lalu = <b>{p7_l} kes</b>.",
+                            accent_color="#e11d48" if c7_l > p7_l else "#059669",
+                        ),
+                        unsafe_allow_html=True,
+                    )
+
+                # --- KELUK EPIDEMIK DWI-SIRI (MINGGU ONSET VS MINGGU INPUT/DAFTAR) ---
+                st.subheader("📊 Keluk Epidemik Dwi-Siri: Minggu Onset vs Minggu Notifikasi/Daftar")
+                kes_m_in = df_lok_f["Epid_Minggu"].dropna().astype(int).value_counts().sort_index()
+                kes_m_on = df_lok_f["Epid_Minggu_Onset"].dropna().astype(int).value_counts().sort_index()
+                all_m_wks = sorted(list(set(kes_m_in.index.tolist()).union(set(kes_m_on.index.tolist()))))
+
+                if all_m_wks:
+                    fig_ep_l = go.Figure()
+                    fig_ep_l.add_trace(go.Bar(
+                        x=[f"ME{w:02d}" for w in all_m_wks],
+                        y=[int(kes_m_in.get(w, 0)) for w in all_m_wks],
+                        name="Minggu Notifikasi / Daftar",
+                        marker_color="rgba(244, 63, 94, 0.80)",
+                        text=[int(kes_m_in.get(w, 0)) for w in all_m_wks],
+                        textposition="outside",
+                    ))
+                    fig_ep_l.add_trace(go.Scatter(
+                        x=[f"ME{w:02d}" for w in all_m_wks],
+                        y=[int(kes_m_on.get(w, 0)) for w in all_m_wks],
+                        name="Minggu Onset Gejala",
+                        mode="lines+markers",
+                        line=dict(color="#0284c7", width=3),
+                        marker=dict(size=8),
+                    ))
+                    fig_ep_l.update_xaxes(type="category")
+                    fig_ep_l.update_layout(
+                        height=330,
+                        margin=dict(t=16, b=10, l=10, r=10),
+                        paper_bgcolor="rgba(255,255,255,0.75)",
+                        plot_bgcolor="rgba(255,255,255,0.55)",
+                        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+                    )
+                    st.plotly_chart(fig_ep_l, use_container_width=True, key="w2_dual_epicurve")
+
+                st.markdown("---")
+
+                # --- KEUPAYAAN SPATIAL ADAPTIF: HIGH-RISE (BLOK x TINGKAT) ATAU PREMIS / JALAN (LEAFLET) ---
+                st.subheader("🏢 Analisis Mikro-Spatial: Struktur Bertingkat / Peta Jalan & Premis")
+                df_lok_f[["Blok", "Tingkat"]] = df_lok_f["Alamat"].apply(parse_address)
+                valid_hr = df_lok_f[(df_lok_f["Blok"] != "TIDAK PASTI") & (df_lok_f["Tingkat"] != "TIDAK PASTI")]
+                is_highrise = len(valid_hr) >= 2
+
+                if is_highrise:
+                    ct_bt = pd.crosstab(valid_hr["Tingkat"], valid_hr["Blok"], margins=True, margins_name="JUMLAH")
+
+                    def pad_s(s):
+                        return re.sub(r"\d+", lambda m: m.group(0).zfill(5), str(s))
+
+                    t_sorted = sorted(list(ct_bt.index[:-1]), key=pad_s, reverse=True)
+                    b_sorted = sorted(list(ct_bt.columns[:-1]), key=pad_s)
+                    ct_bt = ct_bt.loc[t_sorted + ["JUMLAH"], b_sorted + ["JUMLAH"]]
+                    g_max = max(int(ct_bt.iloc[:-1, :-1].values.max()), 1)
+
+                    def heat_col(v, mx):
+                        if v <= 0:
+                            return "#ffffff", "#94a3b8"
+                        r = v / mx
+                        if r >= 0.75:
+                            return "#991b1b", "#ffffff"
+                        if r >= 0.45:
+                            return "#ef4444", "#ffffff"
+                        return "#fecaca", "#0f172a"
+
+                    hdr_bt = "".join(f'<th style="background:#f1f5f9;padding:6px 9px;border:1px solid #cbd5e1;">{html.escape(str(c))}</th>' for c in ct_bt.columns)
+                    rows_bt = []
+                    for t_l in ct_bt.index:
+                        is_tot = t_l == "JUMLAH"
+                        tds = [f'<td style="background:#f8fafc;font-weight:700;text-align:left;padding:6px 9px;border:1px solid #e2e8f0;">{html.escape(str(t_l))}</td>']
+                        for b_l in ct_bt.columns:
+                            v_c = int(ct_bt.loc[t_l, b_l])
+                            if is_tot or b_l == "JUMLAH":
+                                tds.append(f'<td style="background:#f8fafc;font-weight:700;padding:6px 9px;border:1px solid #e2e8f0;">{v_c}</td>')
+                            elif v_c > 0:
+                                bg_c, fg_c = heat_col(v_c, g_max)
+                                sub_cell = valid_hr[(valid_hr["Blok"] == b_l) & (valid_hr["Tingkat"] == t_l)]
+                                bbl = build_scrollable_case_linelist_html(sub_cell, privacy_on, f"Blok {b_l}, Tingkat {t_l}")
+                                tds.append(
+                                    f'<td class="sw-cnt-link" style="background:{bg_c} !important;color:{fg_c} !important;font-weight:800;padding:6px 9px;border:1px solid #e2e8f0;">'
+                                    f'{v_c}<div class="ai-tooltip-bubble"><div class="tooltip-title">🏢 Blok {html.escape(str(b_l))}, Tingkat {html.escape(str(t_l))}</div>'
+                                    f'<div class="tooltip-section">{bbl}</div></div></td>'
+                                )
+                            else:
+                                tds.append('<td style="background:#ffffff;color:#cbd5e1;padding:6px 9px;border:1px solid #e2e8f0;">0</td>')
+                        rows_bt.append(f"<tr>{''.join(tds)}</tr>")
+
+                    st.markdown(
+                        '<div class="sw-wrapper">'
+                        '<div style="font-size:0.78rem;color:#475569;margin-bottom:6px;">💡 <i>Klik atau arahkan kursor pada sel berwarna (>0) untuk melihat senarai penuh pesakit & status Hari Tindakan.</i></div>'
+                        f'<table><thead><tr><th style="background:#f1f5f9;text-align:left;padding:6px 9px;border:1px solid #cbd5e1;">Tingkat \\ Blok</th>{hdr_bt}</tr></thead>'
+                        f'<tbody>{"".join(rows_bt)}</tbody></table></div>',
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    col_lf, col_ad = st.columns([1.25, 1.0])
+                    gps_l = df_lok_f[
+                        df_lok_f["Lat"].notna()
+                        & df_lok_f["Lng"].notna()
+                        & (df_lok_f["Lat"] > 1.0)
+                        & (df_lok_f["Lng"] > 99.0)
+                    ]
+                    with col_lf:
+                        if not gps_l.empty:
+                            clat, clng = float(gps_l["Lat"].median()), float(gps_l["Lng"].median())
+                            pts_js = []
+                            for _, rg in gps_l.iterrows():
+                                nm_m = html.escape(mask_patient_name(rg["Nama_Pesakit"], privacy_on))
+                                p_col = "#dc2626" if bool(rg["Lewat_72Jam"]) else "#0284c7"
+                                pop = f"<b>{nm_m}</b><br>{html.escape(str(rg['Penyakit']))} ({html.escape(str(rg['Status_Kes']))})<br>Input: {fmt_date_short(rg['Tkh_Input'])} • {int(rg['Hari_Tindakan'])} hari"
+                                pts_js.append({"lat": float(rg["Lat"]), "lng": float(rg["Lng"]), "color": p_col, "popup": pop})
+                            leaflet_doc = f"""
+                            <!DOCTYPE html><html><head><meta charset="utf-8"/>
+                            <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+                            <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+                            <style>html,body,#m{{margin:0;padding:0;width:100%;height:360px;border-radius:14px;}}</style></head>
+                            <body><div id="m"></div><script>
+                            const map = L.map('m').setView([{clat}, {clng}], 17);
+                            const osm = L.tileLayer('https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png', {{maxZoom:19}}).addTo(map);
+                            const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{{z}}/{{y}}/{{x}}', {{maxZoom:19}});
+                            L.control.layers({{"🗺️ Jalan (OSM)": osm, "🛰️ Satelit (Esri)": sat}}).addTo(map);
+                            L.circle([{clat}, {clng}], {{radius:200, color:'#dc2626', weight:1.6, dashArray:'6,6', fillOpacity:0.06}}).addTo(map);
+                            const pts = {json.dumps(pts_js)};
+                            pts.forEach(p => L.circleMarker([p.lat, p.lng], {{radius:8, fillColor:p.color, color:'#fff', weight:2, fillOpacity:0.9}}).addTo(map).bindPopup(p.popup));
+                            </script></body></html>
+                            """
+                            components.html(leaflet_doc, height=370)
+                            st.link_button(
+                                "📍 Buka Lokasi di Google Maps (Navigasi Siasatan Lapangan)",
+                                url=f"https://www.google.com/maps?q={clat:.6f},{clng:.6f}",
+                                use_container_width=True,
+                            )
+                        else:
+                            st.info("Tiada koordinat GPS individu bagi premis ini; rujuk jadual alamat & senarai kes di sebelah kanan.")
+
+                    with col_ad:
+                        addr_grp = df_lok_f.groupby("Alamat").size().reset_index(name="Bil. Kes").sort_values("Bil. Kes", ascending=False).head(12)
+                        st.markdown(
+                            build_ai_hover_card_html(
+                                "w2_addr_card",
+                                "🛣️ Pecahan Alamat / Kelas / Unit Terlibat",
+                                df_to_styled_html_table(addr_grp),
+                                "🏫 Senarai Kes Mengikut Alamat / Premis",
+                                "Menunjukkan tumpuan kes mengikut alamat atau sub-unit premis.",
+                                "Count(Kes) mengikut Alamat",
+                                build_scrollable_case_linelist_html(df_lok_f, privacy_on, f"Senarai Kes {pilihan_lokaliti}"),
+                            ),
+                            unsafe_allow_html=True,
+                        )
+
+                # --- SEMAKAN PERTINDIHAN 5 KES TERKINI (INPUT/DAFTAR VS ONSET) ---
+                st.markdown("---")
+                st.subheader("🔎 Semakan 5 Kes Terkini (Pertindihan Input Terkini vs Onset Gejala Terbaharu)")
+                t5_in = df_lok_f.sort_values("Tkh_Input", ascending=False).head(5).copy()
+                t5_on = df_lok_f.sort_values("Tkh_Onset", ascending=False).head(5).copy()
+                overlap_ids = set(t5_in["Record_ID"]).intersection(set(t5_on["Record_ID"]))
+
+                for d_tmp in (t5_in, t5_on):
+                    d_tmp["Nama"] = [mask_patient_name(n, privacy_on) for n in d_tmp["Nama_Pesakit"]]
+                    d_tmp["Input"] = [fmt_date_short(d) for d in d_tmp["Tkh_Input"]]
+                    d_tmp["Onset"] = [fmt_date_short(d) for d in d_tmp["Tkh_Onset"]]
+
+                c_t5a, c_t5b = st.columns(2)
+                with c_t5a:
+                    st.markdown("**5 Kes Input / Daftar Terkini**")
+                    st.dataframe(t5_in[["Nama", "Penyakit", "Input", "Status_Kes", "Hari_Tindakan"]], use_container_width=True, hide_index=True)
+                with c_t5b:
+                    st.markdown("**5 Kes Onset Gejala Terbaharu**")
+                    st.dataframe(t5_on[["Nama", "Penyakit", "Onset", "Status_Kes", "Hari_Tindakan"]], use_container_width=True, hide_index=True)
+
+                if overlap_ids:
+                    st.warning(f"⚡ **{len(overlap_ids)} kes bertindih** antara Input Terkini dan Onset Terbaharu — menandakan transmisi aktif sedang berlaku di lokaliti/institusi ini.")
+            else:
+                st.info("Pilih lokaliti atau penyakit lain untuk melihat butiran kes individu.")
+
+        # =========================================================
+        # WORKSPACE 3: PUSAT ANALISIS AI, KPI POA CDC 2026 & AUDIT AKTA 342 / >72 JAM
+        # =========================================================
+        elif st.session_state.active_workspace_view == VIEW_AI:
+            st.header("🧠 Pusat Analisis AI, Pematuhan POA CDC 2026 & Audit Kelewatan")
+            st.caption("Arahkan kursor atau klik pada mana-mana kad/graf untuk membuka gelembung audit formula & senarai kes di sebelah sisi tanpa menghalang visualisasi.")
+
+            poa_periods = {
+                "Keseluruhan Tahun Semasa": "ALL",
+                "Suku Pertama / Q1 (ME01 – ME13)": "Q1",
+                "Suku Kedua / Q2 (ME14 – ME26)": "Q2",
+                "Suku Ketiga / Q3 (ME27 – ME39)": "Q3",
+                "Suku Keempat / Q4 (ME40 – ME53)": "Q4",
+                "Kumulatif Q1–Q3 (ME01 – ME39)": "Q1_Q3",
+            }
+            ai_c1, ai_c2 = st.columns([1.4, 1.4])
+            with ai_c1:
+                sel_poa_lbl = st.selectbox("📅 Tempoh Penilaian KPI POA CDC 2026:", options=list(poa_periods.keys()), index=0, key="ai_poa_per_box")
+            with ai_c2:
+                fc_dis_opts = ["SEMUA PENYAKIT"] + (sorted(df["Penyakit"].dropna().unique().tolist()) if not df.empty else [])
+                fc_idx = fc_dis_opts.index(sel_dis_global) if sel_dis_global in fc_dis_opts else 0
+                sel_fc_dis = st.selectbox("🦠 Sasaran Penyakit untuk Ramalan 4 Minggu (95% CI):", options=fc_dis_opts, index=fc_idx, key="ai_fc_dis_box")
+
+            ai_analytics = compute_ai_surveillance_analytics(
+                df,
+                df_ob,
+                df_lok,
+                pilihan_lokaliti,
+                data_ref_date,
+                poa_period_code=poa_periods[sel_poa_lbl],
+                focus_disease=sel_fc_dis,
+                privacy_on=privacy_on,
+            )
+
+            ai_t1, ai_t2, ai_t3 = st.tabs([
+                "📈 Ramalan 4 Minggu (95% CI) & Matriks Risiko",
+                "📋 Pencapaian POA CDC 2026 & Audit Lewat (>24j / >72j)",
+                "🎯 Soal Jawab AI & Pelan Tindakan",
+            ])
+
+            with ai_t1:
+                cf1, cf2 = st.columns([1.4, 1.0])
+                with cf1:
+                    w_df = ai_analytics["weekly_df"]
+                    fc_df = ai_analytics["df_forecast"]
+                    slp = ai_analytics["slope_per_week"]
+                    serr = ai_analytics["s_err"]
+                    rsq = ai_analytics["r_squared"]
+                    nfit = ai_analytics["n_fit_weeks"]
+
+                    if not w_df.empty and not fc_df.empty:
+                        h_tail = w_df.tail(16)
+                        st.markdown(
+                            build_graph_info_strip_html(
+                                f"📈 Unjuran 4 Minggu ({sel_fc_dis}) + 5-Week MA & 95% CI",
+                                "📈 Regresi Linear OLS, Purata Bergerak 5-Minggu & 95% CI",
+                                "Mengunjurkan beban kes mingguan bagi 4 minggu epid hadapan menggunakan regresi OLS dan taburan-t pada tahap keyakinan 95%.",
+                                "ŷ_{t+k} = a + b(x_n + k)  |  95% CI = ŷ ± t_{α/2, n−2} · s_e√(1 + 1/n + (x−x̄)²/Sxx)",
+                                f"Kecerunan (b) = <b>{slp:+.2f} kes/minggu</b> | s_e = <b>{serr:.2f}</b> | R² = <b>{rsq:.3f}</b> ({nfit} minggu)",
+                            ),
+                            unsafe_allow_html=True,
+                        )
+                        fig_fc = go.Figure()
+                        fig_fc.add_trace(go.Scatter(x=h_tail["Minggu"], y=h_tail["Kes"], mode="lines+markers", name="Kes Sebenar", line=dict(color="#2563eb", width=2.5)))
+                        fig_fc.add_trace(go.Scatter(x=h_tail["Minggu"], y=h_tail["MA_5W"], mode="lines", name="5-Week Moving Avg", line=dict(color="#f59e0b", width=2)))
+                        cx = [h_tail["Minggu"].iloc[-1]] + fc_df["Minggu"].tolist()
+                        cy = [float(h_tail["Kes"].iloc[-1])] + fc_df["Unjuran Kes"].tolist()
+                        chi = [float(h_tail["Kes"].iloc[-1])] + fc_df["95% CI Atas"].tolist()
+                        clo = [float(h_tail["Kes"].iloc[-1])] + fc_df["95% CI Bawah"].tolist()
+                        fig_fc.add_trace(go.Scatter(x=cx + cx[::-1], y=chi + clo[::-1], fill="toself", fillcolor="rgba(239,68,68,0.16)", line=dict(color="rgba(255,255,255,0)"), hoverinfo="skip", name="95% CI"))
+                        fig_fc.add_trace(go.Scatter(x=cx, y=cy, mode="lines+markers", name="Unjuran 4 Minggu", line=dict(color="#dc2626", width=2.6, dash="dash"), marker=dict(size=8, symbol="diamond")))
+                        fig_fc.update_layout(height=350, margin=dict(t=16, b=10, l=10, r=10), paper_bgcolor="rgba(255,255,255,0.75)", plot_bgcolor="rgba(255,255,255,0.55)", legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0))
+                        st.plotly_chart(fig_fc, use_container_width=True, key="ai_main_fc_plot")
+
+                        tot_4w = round(float(fc_df["Unjuran Kes"].sum()), 1)
+                        st.markdown(
+                            build_ai_hover_card_html(
+                                "ai_fc_card",
+                                f"📅 Jadual Ramalan 4 Minggu Hadapan ({sel_fc_dis})",
+                                df_to_styled_html_table(fc_df),
+                                "📅 Butiran Unjuran Mingguan (95% CI)",
+                                "Menunjukkan anggaran titik serta batas bawah dan atas 95% CI bagi setiap minggu epid hadapan.",
+                                "Jumlah 4 Minggu = Σ ŷ_{t+k}",
+                                f"Kumulatif 4 minggu hadapan diunjurkan sebanyak <b>{tot_4w} kes</b>.",
+                                f"<b>📌 Kesimpulan:</b> Trend semasa bergerak pada kadar <b>{slp:+.2f} kes/minggu</b> dengan jangkaan <b>{tot_4w} kes</b> dalam 4 minggu akan datang.",
+                            ),
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        st.info("Data mingguan tidak mencukupi bagi penyakit ini untuk menjana regresi 4 minggu.")
+
+                with cf2:
+                    df_ar = ai_analytics["df_active_risk"]
+                    if not df_ar.empty:
+                        top_r = df_ar.iloc[0]
+                        st.markdown(
+                            build_graph_info_strip_html(
+                                "🎯 Matriks Triaj Wabak & Kluster Aktif (0–100)",
+                                "🎯 Indeks Triaj CDC (0–100) & Unjuran Poisson +14 Hari",
+                                "Menggabungkan halaju/Attack Rate (35m), saiz & lonjakan kes (30m), risiko premis institusi (20m), dan keutamaan penyakit (15m).",
+                                "Skor = min(100, P_vel + P_kes + P_institusi + Bonus)  |  +14h = 14λ ± 1.96√(14λ)",
+                                f"Keutamaan #1: <b>{html.escape(top_r['Lokaliti'])} ({top_r['Penyakit']})</b> — Skor <b>{top_r['Skor Risiko']}/100</b>",
+                            ),
+                            unsafe_allow_html=True,
+                        )
+                        fig_sc = px.scatter(
+                            df_ar,
+                            x="Tempoh (Hari)",
+                            y="Velocity (Kes/Hari)",
+                            size=df_ar["Unjuran +14 Hari"].clip(lower=1.0),
+                            color="Tahap Risiko",
+                            hover_name="Lokaliti",
+                            hover_data={"Penyakit": True, "Jumlah Kes": True, "Skor Risiko": True, "95% CI (+14 Hari)": True},
+                            color_discrete_map={"KRITIKAL": "#dc2626", "TINGGI": "#f59e0b", "SEDERHANA": "#0284c7"},
+                        )
+                        fig_sc.update_layout(height=350, margin=dict(t=16, b=10, l=10, r=10), paper_bgcolor="rgba(255,255,255,0.75)", plot_bgcolor="rgba(255,255,255,0.55)", legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0))
+                        st.plotly_chart(fig_sc, use_container_width=True, key="ai_risk_matrix_plot")
+
+                        rk_b = {"Tahap Risiko": {"KRITIKAL": ("#fee2e2", "#991b1b"), "TINGGI": ("#fef3c7", "#92400e"), "SEDERHANA": ("#e0f2fe", "#075985")}}
+                        st.markdown(
+                            build_ai_hover_card_html(
+                                "ai_rk_tbl",
+                                "🚨 Senarai Keutamaan Triaj Wabak & Kluster",
+                                df_to_styled_html_table(df_ar[["Penyakit", "Lokaliti", "Tahap Risiko", "Skor Risiko", "95% CI (+14 Hari)"]], badge_cols=rk_b),
+                                "🚨 Skor Risiko & Unjuran +14 Hari",
+                                "Panduan pengagihan segera pasukan PPKP ke premis/lokaliti paling kritikal.",
+                                "KRITIKAL ≥70 | TINGGI 45–69 | SEDERHANA <45",
+                                f"Terdapat <b>{int((df_ar['Tahap Risiko']=='KRITIKAL').sum())} item Kritikal</b> dan <b>{int((df_ar['Tahap Risiko']=='TINGGI').sum())} Tinggi</b>.",
+                            ),
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        st.success("Tiada kluster atau wabak berisiko aktif dikesan pada masa ini.")
+
+            with ai_t2:
+                cp1, cp2 = st.columns([1.2, 1.0])
+                df_poa_k = ai_analytics["df_poa_kpis"]
+                poa_m = ai_analytics["poa_meta"]
+
+                with cp1:
+                    if not df_poa_k.empty:
+                        st.markdown(
+                            build_graph_info_strip_html(
+                                f"📋 Pencapaian KPI POA CDC 2026 vs Sasaran ({sel_poa_lbl})",
+                                "📋 Metodologi Rasmi Pelan Tindakan CDC 2026 (JKWPKL&P / PKC)",
+                                "Menilai pematuhan SLA KRM & Tifoid ≤24j (≥95%), HFMD Daftar ≤72j (≥90%) & Notif ≤24j (≥97%), COVID-19 Notif ≤24j (≥70%), Leptospirosis Daftar ≤7h (≥95%), Measles ≤48j (≥85%), dan Laporan Akhir Wabak (100%).",
+                                "Varians = Bil. Kes Patuh − ⌈(Sasaran% ÷ 100) × Jumlah Kes Layak⌉",
+                                f"Tindakan Global ≤72 Jam: <b>{poa_m['sla_72j_pct']}%</b> ({poa_m['sla_72j_num']:,}/{poa_m['sla_72j_den']:,})",
+                            ),
+                            unsafe_allow_html=True,
+                        )
+                        fig_poa = go.Figure()
+                        fig_poa.add_trace(go.Bar(
+                            x=df_poa_k["Kod"],
+                            y=df_poa_k["Pencapaian (%)"],
+                            name="Pencapaian (%)",
+                            marker_color=["#ef4444" if s == "TIDAK TERCAPAI" else "#10b981" for s in df_poa_k["Status POA"]],
+                            text=df_poa_k["Pencapaian (%)"].apply(lambda v: f"{v:.1f}%"),
+                            textposition="outside",
+                        ))
+                        fig_poa.add_trace(go.Scatter(
+                            x=df_poa_k["Kod"],
+                            y=df_poa_k["Sasaran (%)"],
+                            name="Sasaran POA (%)",
+                            mode="lines+markers",
+                            line=dict(color="#0f172a", width=2.2, dash="dash"),
+                        ))
+                        fig_poa.update_yaxes(range=[0, 115])
+                        fig_poa.update_layout(height=330, margin=dict(t=16, b=10, l=10, r=10), paper_bgcolor="rgba(255,255,255,0.75)", plot_bgcolor="rgba(255,255,255,0.55)", legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0))
+                        st.plotly_chart(fig_poa, use_container_width=True, key="ai_poa_cdc_bar")
+
+                        poa_badges = {
+                            "Status POA": {
+                                "TERCAPAI": ("#dcfce7", "#166534"),
+                                "TIADA KES (PATUH)": ("#e0f2fe", "#075985"),
+                                "TIDAK TERCAPAI": ("#fee2e2", "#991b1b"),
+                            }
+                        }
+                        st.markdown(
+                            build_ai_hover_card_html(
+                                "ai_poa_tbl_card",
+                                f"📋 Jadual Pencapaian Indikator POA CDC 2026 ({sel_poa_lbl})",
+                                df_to_styled_html_table(df_poa_k, badge_cols=poa_badges),
+                                "📋 Audit Indikator POA CDC 2026",
+                                "Memaparkan bilangan pengangka/penyebut tepat serta varians kes terhadap sasaran.",
+                                "Pencapaian (%) = (Numerator ÷ Denominator) × 100",
+                                f"<b>{poa_m['n_achieved']} daripada {poa_m['n_total_ind']}</b> indikator mencapai sasaran.",
+                            ),
+                            unsafe_allow_html=True,
+                        )
+
+                with cp2:
+                    df_su_c = ai_analytics["df_subunit_corr"]
+                    df_prs = ai_analytics["df_pearson"]
+                    if not df_su_c.empty:
+                        fig_su = px.bar(
+                            df_su_c,
+                            x="Sub-Unit",
+                            y=["Pematuhan ≤72j (%)", "Lengah Onset→Notif (Hari)"],
+                            barmode="group",
+                            text_auto=True,
+                            color_discrete_sequence=["#0284c7", "#f59e0b"],
+                        )
+                        fig_su.update_layout(height=330, margin=dict(t=16, b=10, l=10, r=10), paper_bgcolor="rgba(255,255,255,0.75)", plot_bgcolor="rgba(255,255,255,0.55)", legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0))
+                        st.plotly_chart(fig_su, use_container_width=True, key="ai_su_comp_bar")
+
+                        p_blk = (
+                            "<div style='margin-top:8px;font-weight:700;'>Pekali Korelasi Pearson Wabak (r):</div>" + df_to_styled_html_table(df_prs)
+                            if not df_prs.empty
+                            else ""
+                        )
+                        st.markdown(
+                            build_ai_hover_card_html(
+                                "ai_su_tbl_card",
+                                "📊 Prestasi Mengikut Sub-Unit & Korelasi Wabak (r)",
+                                df_to_styled_html_table(df_su_c) + p_blk,
+                                "📊 Perbandingan Sub-Unit & Korelasi Wabak",
+                                "Membandingkan kepantasan penyelesaian ≤72 jam dan lengah pesakit mendapatkan rawatan merentas sub-unit.",
+                                "r = Cov(X,Y) ÷ (σ_X · σ_Y)",
+                                f"Sub-unit dianalisis: <b>{len(df_su_c)} sub-unit</b>.",
+                            ),
+                            unsafe_allow_html=True,
+                        )
+
+                # --- AUDIT FASILITI LEWAT NOTIFIKASI (>24 JAM / AKTA 342) & AUDIT DALAMAN >72 JAM ---
+                st.markdown("---")
+                st.subheader(f"🚨 Audit Pematuhan Seksyen 10(2) Akta 342 (>24 Jam) & Audit Dalaman Tindakan >72 Jam ({sel_poa_lbl})")
+
+                df_off_s = ai_analytics["df_offenders_sum"]
+                df_off_d = ai_analytics["df_offenders_det"]
+                df_sla_i = ai_analytics["df_sla_internal"]
+                off_m = ai_analytics["offenders_meta"]
+
+                ak1, ak2, ak3, ak4 = st.columns(4)
+                with ak1:
+                    st.markdown(build_glass_kpi_html("Notifikasi Lewat Fasiliti (>24j)", str(off_m["total_late"]), f"Melibatkan <b>{off_m['total_facilities']} fasiliti</b>", "🚨 Kelewatan Notifikasi >24 Jam (Akta 342)", "Kes penyakit wajib notifikasi 24 jam yang dilaporkan lewat melebihi 1 hari daripada Tarikh Diagnosis.", "Tkh Notifikasi − Tkh Diagnosis > 1 Hari", f"<b>{off_m['total_late']} kes lewat</b> dikesan.", accent_color="#dc2626" if off_m["total_late"] > 0 else "#059669"), unsafe_allow_html=True)
+                with ak2:
+                    st.markdown(build_glass_kpi_html("Sektor Fasiliti (Awam / Swasta)", f"{off_m['n_public']} / {off_m['n_private']}", f"Awam: <b>{off_m['n_public']}</b> • Swasta: <b>{off_m['n_private']}</b>", "🏥 Pecahan Sektor Pemberitahu Lewat", "Memudahkan sasaran pemeriksaan penguatkuasaan klinik swasta vs surat teguran fasiliti awam.", "Pengelasan Sektor Kemudahan Kesihatan", f"Awam: <b>{off_m['n_public']}</b> | Swasta: <b>{off_m['n_private']}</b>."), unsafe_allow_html=True)
+                with ak3:
+                    st.markdown(build_glass_kpi_html("Pesalah Berulang (≥2 Kali)", str(off_m["n_repeated_period"]), f"Berulang Sejarah: <b>{off_m['n_repeated_hist']}</b>", "🔁 Klinik / Hospital Pesalah Berulang", "Fasiliti yang lewat ≥2 kali dalam tempoh semasa disyorkan untuk siasatan Seksyen 10(2) Akta 342 / kompaun.", "Count(Lewat Tempoh Semasa) ≥ 2", f"<b>{off_m['n_repeated_period']} fasiliti</b> berstatus Pesalah Berulang.", accent_color="#dc2626" if off_m["n_repeated_period"] > 0 else "#059669"), unsafe_allow_html=True)
+                with ak4:
+                    st.markdown(build_glass_kpi_html("Tindakan Dalaman >72 Jam", str(off_m["internal_gt72"]), "Daftar Notif → Daftar Kes/Abai >3h", "🔴 Audit Dalaman Hari Tindakan >72 Jam", "Kes yang mengambil masa melebihi 72 jam (>3 hari) untuk diselesaikan oleh pegawai penyiasat.", "Hari Tindakan > 3 Hari", f"<b>{off_m['internal_gt72']} kes</b> melebihi 72 jam.", accent_color="#dc2626" if off_m["internal_gt72"] > 0 else "#059669"), unsafe_allow_html=True)
+
+                aud_c1, aud_c2 = st.columns(2)
+                with aud_c1:
+                    off_b = {
+                        "Status Pesalah": {"PESALAH BERULANG": ("#fee2e2", "#991b1b"), "BERULANG (SEJARAH)": ("#fef3c7", "#92400e"), "KESALAHAN PERTAMA": ("#e0f2fe", "#075985")},
+                        "Sektor": {"AWAM": ("#dbeafe", "#1e40af"), "SWASTA": ("#fce7f3", "#9d174d")},
+                    }
+                    st.markdown(
+                        build_ai_hover_card_html(
+                            "aud_fac_card",
+                            "🏥 Senarai Fasiliti Lewat Notifikasi (>24 Jam) & Cadangan Akta 342",
+                            df_to_styled_html_table(df_off_s.head(20), badge_cols=off_b),
+                            "🏥 Audit Pematuhan Fasiliti Pemberitahu",
+                            "Menyenaraikan hospital dan klinik yang lewat menotifikasi kes wajib 24 jam.",
+                            "Tkh Notifikasi − Tkh Diagnosis > 1 Hari",
+                            f"Jumlah fasiliti terlibat: <b>{len(df_off_s)}</b>.",
+                        ),
+                        unsafe_allow_html=True,
+                    )
+                    if not df_off_d.empty:
+                        st.download_button(
+                            "📥 Muat Turun Log Fasiliti Lewat Notifikasi (.CSV untuk Surat Teguran / Akta 342)",
+                            data=df_off_d.to_csv(index=False).encode("utf-8-sig"),
+                            file_name=f"Audit_Fasiliti_Lewat_Akta342_{curr_yr}.csv",
+                            mime="text/csv",
+                            use_container_width=True,
+                        )
+
+                with aud_c2:
+                    st.markdown(
+                        build_ai_hover_card_html(
+                            "aud_int_card",
+                            "🔴 Senarai Kes Tindakan Dalaman >72 Jam (>3 Hari — Merah)",
+                            df_to_styled_html_table(df_sla_i.head(20), red_if_gt3_col="Hari Tindakan"),
+                            "🔴 Audit Dalaman SLA >72 Jam Mengikut Sub-Unit & IO",
+                            "Memaparkan kes yang melebihi tempoh 72 jam dari Tarikh Input Notifikasi hingga selesai Daftar Kes / Abai.",
+                            "Hari Tindakan = Tkh Tindakan Akhir − Tkh Input > 3 Hari",
+                            f"Jumlah kes >72 jam: <b>{len(df_sla_i)} kes</b>.",
+                        ),
+                        unsafe_allow_html=True,
+                    )
+                    if not df_sla_i.empty:
+                        st.download_button(
+                            "📥 Muat Turun Senarai Kes Tindakan >72 Jam (.CSV Semakan PPKP)",
+                            data=df_sla_i.to_csv(index=False).encode("utf-8-sig"),
+                            file_name=f"Audit_Tindakan_Melebihi_72Jam_{curr_yr}.csv",
+                            mime="text/csv",
+                            use_container_width=True,
+                        )
+
+                if df_enf_342 is not None and not df_enf_342.empty:
+                    with st.expander(f"⚖️ Rekod Penguatkuasaan Klinik Seksyen 10(2) Akta 342 Sedia Ada ({len(df_enf_342)} Pemeriksaan)"):
+                        st.dataframe(df_enf_342, use_container_width=True, hide_index=True)
+
+            with ai_t3:
+                qb1, qb2, qb3 = st.columns(3)
+                with qb1:
+                    st.button(
+                        "📈 Ramalan 4 Minggu & 95% CI",
+                        key="btn_tdpb_q1",
+                        on_click=set_ai_prompt,
+                        args=(f"Berikan ramalan kes 4 minggu hadapan berserta 95% CI bagi {sel_fc_dis} dan senarai kluster aktif paling berisiko.",),
+                        use_container_width=True,
+                    )
+                with qb2:
+                    st.button(
+                        "📋 Prestasi POA CDC 2026 & Akta 342",
+                        key="btn_tdpb_q2",
+                        on_click=set_ai_prompt,
+                        args=("Analisis pencapaian KPI POA CDC 2026, pematuhan tindakan ≤72 jam, serta fasiliti pesalah berulang lewat notifikasi Akta 342.",),
+                        use_container_width=True,
+                    )
+                with qb3:
+                    st.button(
+                        "🎯 Pelan Tindakan Lokaliti / Institusi",
+                        key="btn_tdpb_q3",
+                        on_click=set_ai_prompt,
+                        args=(f"Jana pelan tindakan operasi PPKP bagi lokaliti/institusi {pilihan_lokaliti} mengikut garis panduan CDC.",),
+                        use_container_width=True,
+                    )
+
+                user_q = st.text_input(
+                    "Tanya AI tentang trend penyakit, pematuhan SLA 72 jam, POA CDC 2026, pesalah Akta 342 atau pelan tindakan:",
+                    key="ai_custom_question",
+                )
+                if user_q:
+                    render_ai_qa_visuals_and_response(user_q, ai_analytics, data_ref_date, embedded_gemini_key)
+
+    except Exception as e:
+        st.error(f"Ralat sistem semasa memproses data: {e}")
