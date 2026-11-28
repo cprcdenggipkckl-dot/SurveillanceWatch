@@ -1569,7 +1569,17 @@ def parse_local_cdc_workbook(raw_bytes, source_name="Local_CDC"):
         if sh_name not in sheets:
             continue
         df_s = pd.read_excel(xls, sheet_name=sh_name, skiprows=skip_n)
-        df_s.columns = [re.sub(r"\s+", " ", str(c).strip().upper()) for c in df_s.columns]
+        seen_cols = {}
+        dedup_cols = []
+        for c in df_s.columns:
+            base_c = re.sub(r"\s+", " ", str(c).strip().upper())
+            if base_c not in seen_cols:
+                seen_cols[base_c] = 0
+                dedup_cols.append(base_c)
+            else:
+                seen_cols[base_c] += 1
+                dedup_cols.append(f"{base_c}.{seen_cols[base_c]}")
+        df_s.columns = dedup_cols
 
         diag_col = next((c for c in df_s.columns if c in {"DIAGNOSA", "JENIS KES", "JENIS PENYAKIT"}), None)
         name_col = next((c for c in df_s.columns if "NAMA KES" in c), None)
@@ -1834,6 +1844,7 @@ def parse_local_cdc_workbook(raw_bytes, source_name="Local_CDC"):
     }
 
 
+@st.cache_data(show_spinner="Memproses fail data survelan...")
 def read_any_surveillance_bytes(raw_bytes, file_name):
     fname_low = file_name.lower()
 
@@ -1853,21 +1864,27 @@ def read_any_surveillance_bytes(raw_bytes, file_name):
             return {"kind": "enotis", "df": standardize_enotis_df(df_c, file_name)}
         raise ValueError(f"Fail CSV {file_name} tidak dapat dibaca.")
 
+    xls_probe = None
     try:
         xls_probe = pd.ExcelFile(io.BytesIO(raw_bytes))
+    except Exception:
+        xls_probe = None
+
+    if xls_probe is not None:
         sh_names = xls_probe.sheet_names
         if any(s in sh_names for s in ["LAPORAN WABAK", "SURVELAN", "ZOONOSIS", "FWBD", "VPD"]):
             return {"kind": "local_bundle", "bundle": parse_local_cdc_workbook(raw_bytes, file_name)}
         df_e = pd.read_excel(xls_probe, sheet_name=sh_names[0])
         return {"kind": "enotis", "df": standardize_enotis_df(df_e, file_name)}
-    except Exception:
-        df_fallback = try_csv(raw_bytes)
-        if df_fallback is not None:
-            return {"kind": "enotis", "df": standardize_enotis_df(df_fallback, file_name)}
-        html_tbls = pd.read_html(io.BytesIO(raw_bytes))
-        if html_tbls:
-            return {"kind": "enotis", "df": standardize_enotis_df(html_tbls[0], file_name)}
-        raise ValueError(f"Format fail {file_name} tidak dikenali.")
+
+    df_fallback = try_csv(raw_bytes)
+    if df_fallback is not None:
+        return {"kind": "enotis", "df": standardize_enotis_df(df_fallback, file_name)}
+
+    html_tbls = pd.read_html(io.BytesIO(raw_bytes))
+    if html_tbls:
+        return {"kind": "enotis", "df": standardize_enotis_df(html_tbls[0], file_name)}
+    raise ValueError(f"Format fail {file_name} tidak dikenali.")
 
 
 @st.cache_data(show_spinner="Memuatkan pangkalan data sejarah / tempatan...")
