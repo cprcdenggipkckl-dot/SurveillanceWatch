@@ -3,6 +3,7 @@ pandas
 numpy
 openpyxl
 xlrd>=2.0.1
+lxml
 plotly
 matplotlib
 pillow
