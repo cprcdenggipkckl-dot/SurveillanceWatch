@@ -1413,15 +1413,82 @@ def classify_facility_sector(jenis_val, fac_name):
 def parse_mixed_date_series(ser):
     if ser is None or len(ser) == 0:
         return pd.Series(dtype="datetime64[ns]")
-    cleaned = ser.astype(str).str.strip()
-    cleaned = cleaned.str.replace(r"^(?:GF\s*:?\s*|LAPORAN AWAL\s*:?\s*)", "", regex=True)
-    cleaned = cleaned.replace({"nan": pd.NA, "NaT": pd.NA, "None": pd.NA, "": pd.NA, "-": pd.NA})
-    try:
-        dt = pd.to_datetime(cleaned, format="mixed", dayfirst=True, errors="coerce")
-    except Exception:
-        dt = pd.to_datetime(cleaned, dayfirst=True, errors="coerce")
-    dt = dt.mask(dt.dt.year < 2015, pd.NaT)
-    return dt
+
+    # Kekalkan terus lajur datetime64 asli daripada Excel tanpa menukar kepada string (.astype(str))
+    if pd.api.types.is_datetime64_any_dtype(ser):
+        dt_direct = pd.to_datetime(ser, errors="coerce")
+        return dt_direct.mask(dt_direct.dt.year < 2015, pd.NaT)
+
+    # Kesan jika fail CSV eksport pelayar menggunakan format AS (MM/DD/YYYY)
+    slash_first_gt12 = 0
+    slash_second_gt12 = 0
+    for val in ser.dropna():
+        if isinstance(val, str):
+            m_sl = re.match(r"^\s*(\d{1,2})/(\d{1,2})/(\d{2,4})", val)
+            if m_sl:
+                n1, n2 = int(m_sl.group(1)), int(m_sl.group(2))
+                if n1 > 12 >= n2:
+                    slash_first_gt12 += 1
+                elif n2 > 12 >= n1:
+                    slash_second_gt12 += 1
+    use_us_slash = (slash_second_gt12 > 0) and (slash_first_gt12 == 0)
+
+    parsed_vals = []
+    for val in ser:
+        if pd.isna(val):
+            parsed_vals.append(pd.NaT)
+            continue
+        if hasattr(val, "year") and hasattr(val, "month") and hasattr(val, "day"):
+            try:
+                ts = pd.Timestamp(val)
+                parsed_vals.append(ts if ts.year >= 2015 else pd.NaT)
+            except Exception:
+                parsed_vals.append(pd.NaT)
+            continue
+
+        s = str(val).strip()
+        s = re.sub(r"^(?:GF\s*:?\s*|LAPORAN AWAL\s*:?\s*)", "", s, flags=re.IGNORECASE).strip(" \"'")
+        s = re.sub(r"\.{2,}", ".", s)
+        if not s or s.upper() in {"NAN", "NAT", "NONE", "-", "NIL", "TIADA", "PENDING", "BELUM"}:
+            parsed_vals.append(pd.NaT)
+            continue
+
+        # Format ISO (YYYY-MM-DD): paksa Tahun-Bulan-Hari supaya tidak terbalik pada Pandas 2.2+
+        m_iso = re.match(r"^(\d{4})[-/\.](\d{1,2})[-/\.](\d{1,2})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?", s)
+        if m_iso:
+            yr, mo, dy = int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3))
+            try:
+                ts = pd.Timestamp(year=yr, month=mo, day=dy)
+                parsed_vals.append(ts if ts.year >= 2015 else pd.NaT)
+            except Exception:
+                parsed_vals.append(pd.NaT)
+            continue
+
+        # Format Malaysia DD/MM/YYYY, DD.MM.YYYY, DD-MM-YYYY (atau CSV US jika dikesan)
+        m_dmy = re.match(r"^(\d{1,2})([-/.])(\d{1,2})\2(\d{2,4})", s)
+        if m_dmy:
+            p1, sep_c, p2, yr_raw = int(m_dmy.group(1)), m_dmy.group(2), int(m_dmy.group(3)), int(m_dmy.group(4))
+            yr = (2000 + yr_raw) if yr_raw < 100 else yr_raw
+            if sep_c == "/" and use_us_slash:
+                mo, dy = p1, p2
+            else:
+                dy, mo = p1, p2
+            if mo > 12 and dy <= 12:
+                dy, mo = mo, dy
+            try:
+                ts = pd.Timestamp(year=yr, month=mo, day=dy)
+                parsed_vals.append(ts if ts.year >= 2015 else pd.NaT)
+            except Exception:
+                parsed_vals.append(pd.NaT)
+            continue
+
+        try:
+            ts = pd.to_datetime(s, dayfirst=True, errors="coerce")
+            parsed_vals.append(ts if (pd.notna(ts) and ts.year >= 2015) else pd.NaT)
+        except Exception:
+            parsed_vals.append(pd.NaT)
+
+    return pd.Series(parsed_vals, index=ser.index, dtype="datetime64[ns]")
 
 
 def extract_premise_or_locality(lok_val, addr_val, work_val=""):
@@ -1981,15 +2048,23 @@ def build_unified_surveillance_dataset(enotis_dfs, local_bundles, fallback_today
         anchor_candidates.append(df_outbreaks["Tkh_Kejadian"].max().normalize())
     anchor_date = max(anchor_candidates) if anchor_candidates else fallback_today
 
-    # Kira Hari Tindakan (Turnaround Hari & Status >72 Jam = Merah) bagi setiap kes
+    # Kira tempoh Daftar Kes (khusus DAFTAR KES sahaja untuk analisa 72 jam; BUKAN Daftar Notifikasi / Abai)
     if not df_cases.empty:
-        end_ref = df_cases["Tkh_Tindakan_Akhir"].fillna(anchor_date)
         start_ref = df_cases["Tkh_Input"].fillna(df_cases["Tkh_Notifikasi"])
-        hari_tindakan = (end_ref.dt.normalize() - start_ref.dt.normalize()).dt.days.clip(lower=0)
+        is_dk = df_cases["Status_Kes"] == "DAFTAR KES"
+        is_dn = df_cases["Status_Kes"] == "DAFTAR NOTIFIKASI"
+
+        end_dk = df_cases["Tkh_Daftar_Kes"].fillna(df_cases["Tkh_Tindakan_Akhir"]).fillna(anchor_date)
+        end_dn = df_cases["Tkh_Daftar_Notif"].fillna(df_cases["Tkh_Tindakan_Awal"]).fillna(start_ref)
+        end_other = df_cases["Tkh_Tindakan_Akhir"].fillna(anchor_date)
+
+        end_effective = end_other.where(~is_dn, end_dn).where(~is_dk, end_dk)
+        hari_tindakan = (end_effective.dt.normalize() - start_ref.dt.normalize()).dt.days.clip(lower=0)
         df_cases["Hari_Tindakan"] = hari_tindakan.fillna(0).astype(int)
+
         sla_hari = np.ceil(df_cases["SLA_Jam"] / 24.0).astype(int)
-        df_cases["Lewat_72Jam"] = df_cases["Hari_Tindakan"] > 3
-        df_cases["Lewat_SLA_POA"] = df_cases["Hari_Tindakan"] > sla_hari
+        df_cases["Lewat_72Jam"] = is_dk & (df_cases["Hari_Tindakan"] > 3)
+        df_cases["Lewat_SLA_POA"] = is_dk & (df_cases["Hari_Tindakan"] > sla_hari)
 
     return df_cases, df_outbreaks, df_closures, df_enforcement, anchor_date
 
@@ -2140,15 +2215,28 @@ def build_scrollable_case_linelist_html(sub_df, privacy_on=True, list_title="Sen
         fac_nm = html.escape(str(rc.get("Fasiliti_Pemberitahu", "-")))
         d_in = fmt_date_short(rc.get("Tkh_Input"))
         d_ons = fmt_date_short(rc.get("Tkh_Onset"))
-        d_end = fmt_date_short(rc.get("Tkh_Tindakan_Akhir"))
+        raw_st = str(rc.get("Status_Kes", "-")).upper()
         hari_t = int(rc.get("Hari_Tindakan", 0))
         is_red = bool(rc.get("Lewat_72Jam", False))
         border_c = "#ef4444" if is_red else "#38bdf8"
-        sla_tag = (
-            f"<span style='background:#dc2626;color:#fff;padding:1px 6px;border-radius:999px;font-size:0.7rem;font-weight:800;'>🔴 {hari_t} Hari (>72j)</span>"
-            if is_red
-            else f"<span style='background:rgba(16,185,129,0.28);color:#a7f3d0;padding:1px 6px;border-radius:999px;font-size:0.7rem;font-weight:700;'>✅ {hari_t} Hari (≤72j)</span>"
-        )
+
+        if raw_st == "DAFTAR KES":
+            d_end = fmt_date_short(rc.get("Tkh_Daftar_Kes") if pd.notna(rc.get("Tkh_Daftar_Kes")) else rc.get("Tkh_Tindakan_Akhir"))
+            end_lbl = "Daftar Kes"
+            sla_tag = (
+                f"<span style='background:#dc2626;color:#fff;padding:1px 6px;border-radius:999px;font-size:0.7rem;font-weight:800;'>🔴 Daftar: {hari_t} Hari (>72j)</span>"
+                if is_red
+                else f"<span style='background:rgba(16,185,129,0.28);color:#a7f3d0;padding:1px 6px;border-radius:999px;font-size:0.7rem;font-weight:700;'>✅ Daftar: {hari_t} Hari (≤72j)</span>"
+            )
+        elif raw_st == "DAFTAR NOTIFIKASI":
+            d_end = fmt_date_short(rc.get("Tkh_Daftar_Notif"))
+            end_lbl = "Daftar Notif"
+            sla_tag = "<span style='background:rgba(56,189,248,0.22);color:#bae6fd;padding:1px 6px;border-radius:999px;font-size:0.7rem;font-weight:700;'>⏳ Dalam Siasatan</span>"
+        else:
+            d_end = fmt_date_short(rc.get("Tkh_Tindakan_Akhir"))
+            end_lbl = "Tindakan"
+            sla_tag = f"<span style='background:rgba(148,163,184,0.25);color:#e2e8f0;padding:1px 6px;border-radius:999px;font-size:0.7rem;font-weight:600;'>{st_kes} ({hari_t}h)</span>"
+
         hp_tag = (
             " <span style='background:#f59e0b;color:#0f172a;padding:1px 5px;border-radius:4px;font-size:0.68rem;font-weight:800;'>HIGH PRIORITY</span>"
             if bool(rc.get("High_Priority", False))
@@ -2160,7 +2248,7 @@ def build_scrollable_case_linelist_html(sub_df, privacy_on=True, list_title="Sen
             f"<span style='font-weight:700;color:#fde68a;'>#{idx_c} • {nm_disp}{hp_tag}</span>{sla_tag}</div>"
             f"<div><b>No. KP/Dokumen:</b> {ic_disp} • <b>Penyakit:</b> {penyakit} ({st_kes})</div>"
             f"<div><b>Lokaliti/Premis:</b> {lok}</div>"
-            f"<div><b>Onset:</b> {d_ons} • <b>Input Notif:</b> {d_in} • <b>Tindakan:</b> {d_end}</div>"
+            f"<div><b>Onset:</b> {d_ons} • <b>Input Notif:</b> {d_in} • <b>{end_lbl}:</b> {d_end}</div>"
             f"<div style='color:#cbd5e1;font-size:0.75rem;'><b>IO:</b> {io_nm} • <b>Fasiliti:</b> {fac_nm}</div>"
             f"</div>"
         )
@@ -2255,7 +2343,7 @@ def render_subunit_pipeline_html(df_period, privacy_on=True, period_label="Semas
         '<th class="sw-col-hdr" style="width:92px;">DAFTAR<br>KES</th>'
         '<th class="sw-col-hdr" style="width:82px;">KES<br>ABAI</th>'
         '<th class="sw-col-hdr" style="width:82px;">PINDAH<br>KELUAR</th>'
-        '<th class="sw-col-hdr" style="width:110px;background:#fecaca !important;color:#7f1d1d !important;">TINDAKAN<br>>72 JAM (MERAH)</th>'
+        '<th class="sw-col-hdr" style="width:112px;background:#fecaca !important;color:#7f1d1d !important;">DAFTAR KES<br>>72 JAM (MERAH)</th>'
         "</tr></thead>"
         f'<tbody>{"".join(rows_html)}</tbody></table></div>'
     )
@@ -2752,11 +2840,12 @@ def compute_poa_cdc_summary(df_sub, df_ob_sub=None):
     if df_sub is None or df_sub.empty:
         return pd.DataFrame(), empty_meta
 
-    # Pematuhan global T-DPB: Tindakan kes <= 72 jam (<= 3 hari) dari Tarikh Input Notifikasi
-    den_72 = len(df_sub)
-    num_72 = int((~df_sub["Lewat_72Jam"]).sum())
-    late_72 = int(df_sub["Lewat_72Jam"].sum())
-    pct_72 = round((num_72 / max(den_72, 1)) * 100.0, 1)
+    # Analisa Pematuhan Kes Daftar <= 72 jam (<= 3 hari) KHUSUS ke atas DAFTAR KES sahaja (bukan Daftar Notifikasi / Abai)
+    df_dk_72 = df_sub[df_sub["Status_Kes"] == "DAFTAR KES"]
+    den_72 = len(df_dk_72)
+    num_72 = int((~df_dk_72["Lewat_72Jam"]).sum())
+    late_72 = int(df_dk_72["Lewat_72Jam"].sum())
+    pct_72 = round((num_72 / max(den_72, 1)) * 100.0, 1) if den_72 > 0 else 100.0
 
     def make_poa_row(kod, label, num, den, target_pct):
         if den <= 0:
@@ -3085,11 +3174,13 @@ def compute_ai_surveillance_analytics(
         for su_name, grp in df_poa_base.groupby("Sub_Unit"):
             lag_on = (grp["Tkh_Notifikasi"] - grp["Tkh_Onset"]).dt.days
             lag_v = lag_on[(lag_on >= 0) & (lag_on <= 45)].dropna()
+            grp_dk = grp[grp["Status_Kes"] == "DAFTAR KES"]
+            pct_dk_72 = round(float((~grp_dk["Lewat_72Jam"]).mean() * 100.0), 1) if not grp_dk.empty else 100.0
             su_rows.append({
                 "Sub-Unit": str(su_name),
                 "Jumlah Notifikasi": int(len(grp)),
-                "Daftar Kes": int((grp["Status_Kes"] == "DAFTAR KES").sum()),
-                "Pematuhan ≤72j (%)": round(float((~grp["Lewat_72Jam"]).mean() * 100.0), 1),
+                "Daftar Kes": int(len(grp_dk)),
+                "Pematuhan ≤72j (%)": pct_dk_72,
                 "Lengah Onset→Notif (Hari)": round(float(lag_v.mean()), 1) if not lag_v.empty else 0.0,
             })
     df_subunit_corr = pd.DataFrame(su_rows)
@@ -3690,18 +3781,18 @@ if uploaded_files or base_enotis or base_local:
             n_gt72_tot = len(df_gt72_yr)
             st.markdown(
                 build_glass_kpi_html(
-                    label="Tindakan >72 Jam / Pending",
+                    label="Daftar Kes >72 Jam",
                     value_str=f"{n_gt72_tot:,}",
-                    sub_str=f"Pending (BAT/Daftar Notif): <b>{n_pend_tot:,}</b>",
-                    tooltip_title="🔴 Amaran Hari Tindakan Melebihi 72 Jam (>3 Hari) & Kes Pending",
-                    relevance_html="Mengesan kes yang mengambil masa melebihi 72 jam (>3 hari) dari Tarikh Input Notifikasi hingga Daftar Kes/Abai (diwarnakan MERAH) serta kes yang masih belum selesai diambil tindakan.",
-                    formula_html="Hari Tindakan = (Tkh Daftar Kes / Abai / Semasa) − Tkh Input Notifikasi > 3 Hari",
-                    current_calc_html=f"<b>Status Semasa:</b> <b>{n_gt72_tot:,} kes >72 jam</b> | Masih Pending (BAT + Daftar Notif): <b>{n_pend_tot:,} kes</b>.",
-                    accent_color="#dc2626" if (n_gt72_tot > 0 or n_pend_tot > 0) else "#059669",
+                    sub_str=f"Dalam Siasatan (BAT/Daftar Notif): <b>{n_pend_tot:,}</b>",
+                    tooltip_title="🔴 Analisa Kes Daftar Melebihi 72 Jam (>3 Hari)",
+                    relevance_html="Mengesan kes berstatus <b>DAFTAR KES</b> yang didaftarkan melebihi 72 jam (>3 hari) daripada Tarikh Input Notifikasi (tidak termasuk kes Daftar Notifikasi atau Abai).",
+                    formula_html="Hari Daftar = Tkh Daftar Kes − Tkh Input Notifikasi > 3 Hari (Khusus DAFTAR KES)",
+                    current_calc_html=f"<b>Status Semasa:</b> <b>{n_gt72_tot:,} Daftar Kes >72 jam</b> daripada <b>{len(df_dk_yr):,} jumlah Daftar Kes</b> | Dalam Siasatan (BAT + Daftar Notif): <b>{n_pend_tot:,} kes</b>.",
+                    accent_color="#dc2626" if n_gt72_tot > 0 else "#059669",
                     extra_linelist_html=build_scrollable_case_linelist_html(
-                        df_pend_yr if not df_pend_yr.empty else df_gt72_yr.head(45),
+                        df_gt72_yr,
                         privacy_on,
-                        "Senarai Kes Pending / Lewat >72 Jam (Klik untuk Pin & Skrol)",
+                        "Senarai Daftar Kes Melebihi 72 Jam (>3 Hari)",
                     ),
                 ),
                 unsafe_allow_html=True,
@@ -4281,16 +4372,16 @@ if uploaded_files or base_enotis or base_local:
                         unsafe_allow_html=True,
                     )
                 with lk3:
-                    pct_ok_l = ((n_tot_l - n_gt72_l) / max(n_tot_l, 1)) * 100.0
+                    pct_ok_l = ((n_dk_l - n_gt72_l) / max(n_dk_l, 1)) * 100.0 if n_dk_l > 0 else 100.0
                     st.markdown(
                         build_glass_kpi_html(
-                            "Tindakan >72 Jam (Merah)",
+                            "Daftar Kes >72 Jam (Merah)",
                             str(n_gt72_l),
-                            f"Pematuhan ≤72j: <b>{pct_ok_l:.1f}%</b>",
-                            "⏱️ Ketepatan Masa Tindakan di Lokaliti",
-                            "Bilangan kes di lokaliti ini yang mengambil masa >72 jam (>3 hari) untuk diselesaikan.",
-                            "Hari Tindakan = Tkh Tindakan − Tkh Input > 3 Hari",
-                            f"<b>{n_gt72_l} kes</b> melebihi 72 jam ({pct_ok_l:.1f}% patuh ≤72j).",
+                            f"Daftar Kes ≤72j: <b>{pct_ok_l:.1f}%</b> ({n_dk_l - n_gt72_l}/{n_dk_l})",
+                            "⏱️ Analisa Daftar Kes ≤72 Jam di Lokaliti",
+                            "Bilangan kes berstatus DAFTAR KES di lokaliti ini yang didaftarkan melebihi 72 jam (>3 hari) selepas Tarikh Input Notifikasi.",
+                            "Hari Daftar = Tkh Daftar Kes − Tkh Input > 3 Hari (Khusus DAFTAR KES)",
+                            f"<b>{n_gt72_l} daripada {n_dk_l} Daftar Kes</b> melebihi 72 jam ({pct_ok_l:.1f}% patuh ≤72j).",
                             accent_color="#dc2626" if n_gt72_l > 0 else "#059669",
                         ),
                         unsafe_allow_html=True,
