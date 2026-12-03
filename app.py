@@ -5560,6 +5560,8 @@ if uploaded_files or base_enotis or base_local:
 
                 if df_enf_342 is not None and not df_enf_342.empty:
                     with st.expander(f"⚖️ Rekod Penguatkuasaan Klinik Seksyen 10(2) Akta 342 Sedia Ada ({len(df_enf_342)} Pemeriksaan)"):
+                        st.dataframe(df_enf_342, use_container_width=True, hide_index=True)
+
                 # --- PEMANTAUAN KELEWATAN PENGHANTARAN LAPORAN AKHIR WABAK (KRITERIA: <= 1 BULAN DARI TARIKH LAST ONSET) ---
                 st.markdown("---")
                 st.subheader("📑 Pemantauan Kelewatan Penghantaran Laporan Akhir Wabak (Kriteria: ≤ 1 Bulan dari Tarikh Last Onset)")
@@ -5732,8 +5734,7 @@ if uploaded_files or base_enotis or base_local:
                             use_container_width=True,
                         )
                 else:
-                    st.info("Muat naik buku kerja tempatan CDC & Survelan (helaian LAPORAN WABAK) untuk memantau kelewatan laporan akhir.")        
-                        st.dataframe(df_enf_342, use_container_width=True, hide_index=True)
+                    st.info("Muat naik buku kerja tempatan CDC & Survelan (helaian LAPORAN WABAK) untuk memantau kelewatan laporan akhir.")
 
             with ai_t3:
                 qb1, qb2, qb3 = st.columns(3)
