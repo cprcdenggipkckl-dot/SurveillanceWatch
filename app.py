@@ -1489,6 +1489,28 @@ def parse_mixed_date_series(ser):
             parsed_vals.append(pd.NaT)
 
     return pd.Series(parsed_vals, index=ser.index, dtype="datetime64[ns]")
+def extract_valid_me_series(ser):
+    """Mengekstrak nombor Minggu Epid sah (1–53) sahaja dan mengabaikan sel yang tersalah taip tarikh (cth: 2026)."""
+    if ser is None or len(ser) == 0:
+        return pd.Series(dtype=float)
+    out = []
+    for val in ser:
+        if pd.isna(val) or hasattr(val, "year"):
+            out.append(np.nan)
+            continue
+        s = str(val).strip().upper()
+        m_me = re.search(r"ME\s*0*(\d{1,2})\b", s)
+        if m_me:
+            v = int(m_me.group(1))
+            out.append(float(v) if 1 <= v <= 53 else np.nan)
+        elif re.match(r"^\d{1,2}$", s):
+            v = int(s)
+            out.append(float(v) if 1 <= v <= 53 else np.nan)
+        else:
+            out.append(np.nan)
+    return pd.Series(out, index=ser.index, dtype=float)
+
+
 def harmonize_date_with_me(dt_ser, me_ser):
     """Membetulkan sel tarikh Excel tempatan yang tersimpan terbalik (MM/DD) berdasarkan rujukan Minggu Epid (ME)."""
     if dt_ser is None or len(dt_ser) == 0:
@@ -1507,13 +1529,47 @@ def harmonize_date_with_me(dt_ser, me_ser):
                     swapped_ts = pd.Timestamp(year=ts.year, month=ts.day, day=ts.month)
                     err_orig = abs((ts - approx_me_dt).days)
                     err_swap = abs((swapped_ts - approx_me_dt).days)
-                    if err_swap < err_orig and err_orig >= 20 and err_swap <= 21:
+                    if (err_swap + 7 <= err_orig) and (err_swap <= 45):
                         out.append(swapped_ts)
                         continue
             except Exception:
                 pass
         out.append(ts)
     return pd.Series(out, index=dt_ser.index, dtype="datetime64[ns]")
+
+
+def reconcile_input_and_action_dates(tkh_in_ser, tkh_ac_ser):
+    """Menyelaras pasangan Tarikh Input & Tarikh Tindakan jika salah satu masih terbalik MM/DD."""
+    in_out, ac_out = [], []
+    for ti, ta in zip(tkh_in_ser, tkh_ac_ser):
+        if pd.isna(ti) or pd.isna(ta):
+            in_out.append(ti)
+            ac_out.append(ta)
+            continue
+        ti_ts, ta_ts = pd.Timestamp(ti), pd.Timestamp(ta)
+        diff = (ta_ts.normalize() - ti_ts.normalize()).days
+        if diff < 0 or diff > 25:
+            best_pair = None
+            if ti_ts.day <= 12 and ti_ts.month <= 12 and ti_ts.day != ti_ts.month:
+                ti_sw = pd.Timestamp(year=ti_ts.year, month=ti_ts.day, day=ti_ts.month)
+                d_sw = (ta_ts.normalize() - ti_sw.normalize()).days
+                if 0 <= d_sw <= 18:
+                    best_pair = (ti_sw, ta_ts, d_sw)
+            if ta_ts.day <= 12 and ta_ts.month <= 12 and ta_ts.day != ta_ts.month:
+                ta_sw = pd.Timestamp(year=ta_ts.year, month=ta_ts.day, day=ta_ts.month)
+                d_sw2 = (ta_sw.normalize() - ti_ts.normalize()).days
+                if 0 <= d_sw2 <= 18 and (best_pair is None or d_sw2 < best_pair[2]):
+                    best_pair = (ti_ts, ta_sw, d_sw2)
+            if best_pair is not None:
+                in_out.append(best_pair[0])
+                ac_out.append(best_pair[1])
+                continue
+        in_out.append(ti_ts)
+        ac_out.append(ta_ts)
+    return (
+        pd.Series(in_out, index=tkh_in_ser.index, dtype="datetime64[ns]"),
+        pd.Series(ac_out, index=tkh_ac_ser.index, dtype="datetime64[ns]"),
+    )
 
 
 def df_to_excel_safe_csv_bytes(df_in):
@@ -1732,16 +1788,15 @@ def parse_local_cdc_workbook(raw_bytes, source_name="Local_CDC"):
         k_mak_col = next((c for c in df_s.columns if c == "KEPUTUSAN"), None)
 
         mapped = [normalize_disease_and_subunit(d, "", default_su) for d in df_s[diag_col]]
-        me_raw = df_s["ME"].astype(str).str.extract(r"(\d+)")[0] if "ME" in df_s.columns else pd.Series([np.nan] * n_r, index=df_s.index)
-        me_hint = pd.to_numeric(me_raw, errors="coerce")
-        me_daf_raw = df_s["ME DAFTAR KES"].astype(str).str.extract(r"(\d+)")[0] if "ME DAFTAR KES" in df_s.columns else pd.Series([np.nan] * n_r, index=df_s.index)
-        me_daf_hint = pd.to_numeric(me_daf_raw, errors="coerce").fillna(me_hint)
+        me_hint = extract_valid_me_series(df_s["ME"]) if "ME" in df_s.columns else pd.Series([np.nan] * n_r, index=df_s.index)
+        me_daf_hint = extract_valid_me_series(df_s["ME DAFTAR KES"]).fillna(me_hint) if "ME DAFTAR KES" in df_s.columns else me_hint
 
         tkh_in_raw = parse_mixed_date_series(df_s[t_in_col]) if t_in_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
         tkh_rc_raw = parse_mixed_date_series(df_s[t_rec_col]) if t_rec_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
         tkh_in = harmonize_date_with_me(tkh_in_raw.fillna(tkh_rc_raw), me_hint)
         tkh_dg = harmonize_date_with_me(parse_mixed_date_series(df_s[t_diag_col]), me_hint) if t_diag_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
         tkh_ac = harmonize_date_with_me(parse_mixed_date_series(df_s[t_act_col]), me_daf_hint) if t_act_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
+        tkh_in, tkh_ac = reconcile_input_and_action_dates(tkh_in, tkh_ac)
         tkh_on = harmonize_date_with_me(parse_mixed_date_series(df_s[t_ons_col]), me_hint) if t_ons_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
         tkh_rs = harmonize_date_with_me(parse_mixed_date_series(df_s[t_res_col]), me_daf_hint) if t_res_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
 
@@ -1964,7 +2019,7 @@ def parse_local_cdc_workbook(raw_bytes, source_name="Local_CDC"):
 
 
 @st.cache_data(show_spinner="Memproses fail data survelan...")
-def read_any_surveillance_bytes(raw_bytes, file_name, _cache_v="v5_dmy_2026"):
+def read_any_surveillance_bytes(raw_bytes, file_name, _cache_v="v6_dmy_strict"):
     fname_low = file_name.lower()
 
     def try_csv(b_data):
