@@ -1583,6 +1583,173 @@ def df_to_excel_safe_csv_bytes(df_in):
                 lambda v: f'="{v}"' if isinstance(v, str) and re.match(r"^\d{2}/\d{2}/\d{4}$", v.strip()) else v
             )
     return df_exp.to_csv(index=False).encode("utf-8-sig")    
+    def fix_upload_date_vs_onset(t_ons_ser, t_upl_ser):
+    """Membetulkan sel Tarikh Upload Laporan yang tersimpan terbalik (MM/DD) jika ia kelihatan lebih awal daripada Onset Terakhir."""
+    if t_upl_ser is None or len(t_upl_ser) == 0:
+        return t_upl_ser
+    out = []
+    for ons, upl in zip(t_ons_ser, t_upl_ser):
+        if pd.isna(upl):
+            out.append(pd.NaT)
+            continue
+        u_ts = pd.Timestamp(upl)
+        if pd.notna(ons):
+            o_ts = pd.Timestamp(ons)
+            if u_ts.normalize() < o_ts.normalize() and u_ts.day <= 12 and u_ts.month <= 12 and u_ts.day != u_ts.month:
+                sw_ts = pd.Timestamp(year=u_ts.year, month=u_ts.day, day=u_ts.month)
+                if sw_ts.normalize() >= o_ts.normalize():
+                    out.append(sw_ts)
+                    continue
+        out.append(u_ts)
+    return pd.Series(out, index=t_upl_ser.index, dtype="datetime64[ns]")
+
+
+def add_one_month_exact(dt_ser):
+    """Mengira Tarikh Akhir Penghantaran Laporan Akhir = tepat +1 bulan kalendar dari Tarikh Last Onset."""
+    if dt_ser is None or len(dt_ser) == 0:
+        return pd.Series(dtype="datetime64[ns]")
+    out = []
+    for v in dt_ser:
+        if pd.isna(v):
+            out.append(pd.NaT)
+        else:
+            out.append((pd.Timestamp(v).normalize() + pd.DateOffset(months=1)).normalize())
+    return pd.Series(out, index=dt_ser.index, dtype="datetime64[ns]")
+
+
+def compute_final_report_delay_audit(df_outbreaks, ref_date):
+    """Menilai kelewatan penghantaran Laporan Akhir Wabak (Kriteria: wajib dihantar <= 1 bulan dari Tarikh Last Onset)."""
+    empty_meta = {
+        "total_wabak": 0,
+        "belum_total": 0,
+        "belum_lewat": 0,
+        "belum_dalam_tempoh": 0,
+        "max_hari_belum_lewat": 0,
+        "selesai_total": 0,
+        "selesai_patuh": 0,
+        "selesai_lewat": 0,
+        "kadar_patuh_pct": 100.0,
+    }
+    if df_outbreaks is None or df_outbreaks.empty:
+        return pd.DataFrame(), pd.DataFrame(), empty_meta
+
+    ref_ts = pd.Timestamp(ref_date).normalize()
+    df_w = df_outbreaks.copy()
+
+    last_onset = pd.to_datetime(df_w["Tkh_Onset_Akhir"], errors="coerce").fillna(
+        pd.to_datetime(df_w["Tkh_Kejadian"], errors="coerce")
+    )
+    due_1m = add_one_month_exact(last_onset)
+    tkh_hantar = fix_upload_date_vs_onset(last_onset, pd.to_datetime(df_w["Tkh_Upload_Laporan"], errors="coerce"))
+
+    rows = []
+    for idx, r in df_w.iterrows():
+        st_lap = str(r.get("Status_Laporan", "BELUM")).strip().upper()
+        is_done = st_lap == "SELESAI"
+        lo_dt = last_onset.loc[idx]
+        du_dt = due_1m.loc[idx]
+        up_dt = tkh_hantar.loc[idx]
+
+        cmp_dt = up_dt.normalize() if (is_done and pd.notna(up_dt)) else ref_ts
+        diff_days = int((cmp_dt - du_dt.normalize()).days) if pd.notna(du_dt) else 0
+
+        if not is_done:
+            if diff_days > 0:
+                kat_lewat = "BELUM HANTAR (LEWAT)"
+                lewat_hari = diff_days
+                status_teks = f"Lewat {diff_days} hari"
+                rank_sort = 0
+            elif diff_days == 0:
+                kat_lewat = "HARI AKHIR (DUE HARI INI)"
+                lewat_hari = 0
+                status_teks = "Due Hari Ini (0 hari)"
+                rank_sort = 1
+            else:
+                kat_lewat = "DALAM TEMPOH (BELUM HANTAR)"
+                lewat_hari = 0
+                status_teks = f"Baki {abs(diff_days)} hari"
+                rank_sort = 2
+        else:
+            if pd.notna(up_dt) and diff_days > 0:
+                kat_lewat = "SELESAI (HANTAR LEWAT)"
+                lewat_hari = diff_days
+                status_teks = f"Hantar lewat {diff_days} hari"
+                rank_sort = 3
+            else:
+                kat_lewat = "PATUH (≤1 BULAN)"
+                lewat_hari = 0
+                status_teks = f"Patuh ({abs(diff_days)}h awal)" if pd.notna(up_dt) else "Selesai"
+                rank_sort = 4
+
+        rows.append({
+            "No. Rujukan": str(r.get("No_Rujukan", "-")),
+            "ME": f"ME{int(r.get('ME_Wabak', 1)):02d}",
+            "Sub-Unit": str(r.get("Sub_Unit", "-")),
+            "Penyakit": str(r.get("Penyakit", "-")),
+            "Lokaliti / Premis": clean_locality_display(r.get("Lokaliti", "-")),
+            "_lok_raw": str(r.get("Lokaliti", "-")).strip(),
+            "Pegawai Penyiasat (IO)": str(r.get("Pegawai_Penyiasat", "-")),
+            "Onset Terakhir": fmt_date_short(lo_dt),
+            "Due (+1 Bulan)": fmt_date_short(du_dt),
+            "Tkh Hantar": fmt_date_short(up_dt) if is_done else "-",
+            "Status Laporan": "SELESAI" if is_done else "BELUM DIHANTAR",
+            "Kategori Kelewatan": kat_lewat,
+            "Lewat (Hari)": int(lewat_hari),
+            "Ringkasan Masa": status_teks,
+            "_diff_raw": diff_days,
+            "_rank": rank_sort,
+        })
+
+    df_audit = pd.DataFrame(rows).sort_values(
+        by=["_rank", "Lewat (Hari)", "_diff_raw"],
+        ascending=[True, False, False],
+    ).reset_index(drop=True)
+
+    io_rows = []
+    for io_nm, grp in df_audit.groupby("Pegawai Penyiasat (IO)"):
+        n_tot = len(grp)
+        n_blm_lwt = int((grp["Kategori Kelewatan"] == "BELUM HANTAR (LEWAT)").sum())
+        n_blm_ok = int(grp["Kategori Kelewatan"].isin(["DALAM TEMPOH (BELUM HANTAR)", "HARI AKHIR (DUE HARI INI)"]).sum())
+        n_sel_lwt = int((grp["Kategori Kelewatan"] == "SELESAI (HANTAR LEWAT)").sum())
+        n_patuh = int((grp["Kategori Kelewatan"] == "PATUH (≤1 BULAN)").sum())
+        max_lwt = int(grp["Lewat (Hari)"].max())
+        io_rows.append({
+            "Pegawai Penyiasat (IO)": io_nm,
+            "Jumlah Wabak": n_tot,
+            "Belum Hantar (Lewat)": n_blm_lwt,
+            "Belum Hantar (Dalam Tempoh)": n_blm_ok,
+            "Selesai (Lewat >1Bln)": n_sel_lwt,
+            "Patuh (≤1 Bulan)": n_patuh,
+            "Maks Lewat (Hari)": max_lwt,
+        })
+    df_io_sum = pd.DataFrame(io_rows).sort_values(
+        by=["Belum Hantar (Lewat)", "Selesai (Lewat >1Bln)", "Maks Lewat (Hari)"],
+        ascending=[False, False, False],
+    ).reset_index(drop=True)
+
+    n_total = len(df_audit)
+    n_belum = int((df_audit["Status Laporan"] == "BELUM DIHANTAR").sum())
+    n_belum_lewat = int((df_audit["Kategori Kelewatan"] == "BELUM HANTAR (LEWAT)").sum())
+    n_belum_tempoh = n_belum - n_belum_lewat
+    max_blm_lwt = int(df_audit.loc[df_audit["Kategori Kelewatan"] == "BELUM HANTAR (LEWAT)", "Lewat (Hari)"].max()) if n_belum_lewat > 0 else 0
+    n_selesai = int((df_audit["Status Laporan"] == "SELESAI").sum())
+    n_selesai_patuh = int((df_audit["Kategori Kelewatan"] == "PATUH (≤1 BULAN)").sum())
+    n_selesai_lewat = int((df_audit["Kategori Kelewatan"] == "SELESAI (HANTAR LEWAT)").sum())
+    den_due = n_selesai + n_belum_lewat
+    pct_patuh = round((n_selesai_patuh / max(den_due, 1)) * 100.0, 1) if den_due > 0 else 100.0
+
+    meta = {
+        "total_wabak": n_total,
+        "belum_total": n_belum,
+        "belum_lewat": n_belum_lewat,
+        "belum_dalam_tempoh": n_belum_tempoh,
+        "max_hari_belum_lewat": max_blm_lwt,
+        "selesai_total": n_selesai,
+        "selesai_patuh": n_selesai_patuh,
+        "selesai_lewat": n_selesai_lewat,
+        "kadar_patuh_pct": pct_patuh,
+    }
+    return df_audit, df_io_sum, meta
 
 
 def extract_premise_or_locality(lok_val, addr_val, work_val=""):
@@ -1943,14 +2110,16 @@ def parse_local_cdc_workbook(raw_bytes, source_name="Local_CDC"):
             df_lw = df_lw[~df_lw["NO RUJUKAN WABAK"].astype(str).str.upper().str.contains("NO RUJUKAN|MINGGU EPID|BIL WABAK")].copy()
             if not df_lw.empty:
                 mapped_w = [normalize_disease_and_subunit(w, fd) for w, fd in zip(df_lw.get("JENIS WABAK", ""), df_lw.get("FINAL DIAGNOSA", ""))]
-                t_kej = parse_mixed_date_series(df_lw.get("TARIKH KEJADIAN"))
-                t_ons_last = parse_mixed_date_series(df_lw.get("ONSET TERAKHIR"))
+                me_w_hint = extract_valid_me_series(df_lw["ME WABAK"]) if "ME WABAK" in df_lw.columns else pd.Series([np.nan] * len(df_lw), index=df_lw.index)
+                t_kej = harmonize_date_with_me(parse_mixed_date_series(df_lw.get("TARIKH KEJADIAN")), me_w_hint)
+                t_ons_last = harmonize_date_with_me(parse_mixed_date_series(df_lw.get("ONSET TERAKHIR")), me_w_hint).fillna(t_kej)
                 t_tamat = parse_mixed_date_series(df_lw.get("TARIKH TAMAT WABAK"))
                 due_u6 = parse_mixed_date_series(df_lw.iloc[:, 17]) if df_lw.shape[1] > 17 else (t_tamat + pd.Timedelta(days=10))
-                due_jkn = parse_mixed_date_series(df_lw.iloc[:, 18]) if df_lw.shape[1] > 18 else (t_tamat + pd.Timedelta(days=25))
-                due_kkm = parse_mixed_date_series(df_lw.iloc[:, 19]) if df_lw.shape[1] > 19 else (t_tamat + pd.Timedelta(days=30))
+                due_jkn = add_one_month_exact(t_ons_last)
+                due_kkm = parse_mixed_date_series(df_lw.iloc[:, 19]) if df_lw.shape[1] > 19 else due_jkn
                 st_lap_raw = df_lw.iloc[:, 20].fillna("BELUM").astype(str).str.strip().str.upper() if df_lw.shape[1] > 20 else pd.Series(["BELUM"] * len(df_lw), index=df_lw.index)
-                t_upload = parse_mixed_date_series(df_lw.iloc[:, 21]) if df_lw.shape[1] > 21 else pd.Series([pd.NaT] * len(df_lw), index=df_lw.index)
+                t_upload_raw = parse_mixed_date_series(df_lw.iloc[:, 21]) if df_lw.shape[1] > 21 else pd.Series([pd.NaT] * len(df_lw), index=df_lw.index)
+                t_upload = fix_upload_date_vs_onset(t_ons_last, t_upload_raw)
                 st_wbk_raw = df_lw.iloc[:, 23].fillna("").astype(str).str.strip().str.upper() if df_lw.shape[1] > 23 else pd.Series([""] * len(df_lw), index=df_lw.index)
 
                 me_w = pd.to_numeric(df_lw["ME WABAK"].astype(str).str.extract(r"(\d+)")[0], errors="coerce") if "ME WABAK" in df_lw.columns else t_kej.dt.isocalendar().week.astype(float)
@@ -2019,7 +2188,7 @@ def parse_local_cdc_workbook(raw_bytes, source_name="Local_CDC"):
 
 
 @st.cache_data(show_spinner="Memproses fail data survelan...")
-def read_any_surveillance_bytes(raw_bytes, file_name, _cache_v="v6_dmy_strict"):
+def read_any_surveillance_bytes(raw_bytes, file_name, _cache_v="v7_onset_1m"):
     fname_low = file_name.lower()
 
     def try_csv(b_data):
@@ -2886,9 +3055,22 @@ def build_survelan_wabak_tables(df_outbreaks, df_cases, report_date):
         for _, r in df_outbreaks.iterrows():
             st_w = str(r["Status_Wabak"]).upper()
             st_lap = str(r["Status_Laporan"]).upper()
-            t_m = pd.Timestamp(r["Tkh_Kejadian"]) if pd.notna(r["Tkh_Kejadian"]) else pd.NaT
-            t_end = pd.Timestamp(r["Tkh_Tamat"]) if pd.notna(r["Tkh_Tamat"]) else pd.NaT
-            due_jkn = pd.Timestamp(r["Due_JKN"]) if pd.notna(r["Due_JKN"]) else pd.NaT
+            t_m = pd.Timestamp(r["Tkh_Kejadian"]).normalize() if pd.notna(r["Tkh_Kejadian"]) else pd.NaT
+            t_ons = pd.Timestamp(r["Tkh_Onset_Akhir"]).normalize() if pd.notna(r["Tkh_Onset_Akhir"]) else t_m
+            t_end = pd.Timestamp(r["Tkh_Tamat"]).normalize() if pd.notna(r["Tkh_Tamat"]) else pd.NaT
+            due_1m = (t_ons + pd.DateOffset(months=1)).normalize() if pd.notna(t_ons) else pd.NaT
+            diff_due = int((report_date - due_1m).days) if pd.notna(due_1m) else 0
+
+            if diff_due > 0:
+                lewat_txt = f"LEWAT {diff_due} HARI"
+                lewat_state = "LEWAT"
+            elif diff_due == 0:
+                lewat_txt = "DUE HARI INI"
+                lewat_state = "DUE"
+            else:
+                lewat_txt = f"BAKI {abs(diff_due)} HARI"
+                lewat_state = "DALAM_TEMPOH"
+
             row_dict = {
                 "NO RUJUKAN": str(r["No_Rujukan"]),
                 "ME": f"ME{int(r['ME_Wabak']):02d}",
@@ -2899,20 +3081,23 @@ def build_survelan_wabak_tables(df_outbreaks, df_cases, report_date):
                 "JENIS PREMIS": str(r["Jenis_Premis"]),
                 "BIL KES": int(r["Bil_Kes"]),
                 "TARIKH MULA": fmt_date_short(t_m),
+                "ONSET TERAKHIR": fmt_date_short(t_ons),
                 "TARIKH TAMAT": fmt_date_short(t_end),
+                "DUE (+1 BULAN)": fmt_date_short(due_1m),
+                "STATUS LEWAT": lewat_txt,
+                "_lewat_state": lewat_state,
+                "_diff_due": diff_due,
                 "IO": str(r["Pegawai_Penyiasat"]),
-                "DUE LAPORAN": fmt_date_short(due_jkn),
                 "STATUS": st_w,
             }
             if st_w == "AKTIF":
                 aktif_rows.append(row_dict)
-            elif pd.notna(t_end) and (report_date - pd.Timedelta(days=21) <= t_end.normalize() <= report_date + pd.Timedelta(days=7)):
+            elif pd.notna(t_end) and (report_date - pd.Timedelta(days=21) <= t_end <= report_date + pd.Timedelta(days=7)):
                 tamat_rows.append(row_dict)
 
             if st_lap == "BELUM":
                 belum_lap_rows.append(row_dict)
 
-    # Tambah sebarang kes keutamaan tinggi semasa (Mpox / Diphtheria / Kolera) dalam 14 hari terakhir jika belum dalam senarai aktif
     if df_cases is not None and not df_cases.empty:
         hp_rec = df_cases[
             df_cases["High_Priority"]
@@ -2936,9 +3121,13 @@ def build_survelan_wabak_tables(df_outbreaks, df_cases, report_date):
                 "JENIS PREMIS": "KES KEUTAMAAN",
                 "BIL KES": len(grp),
                 "TARIKH MULA": fmt_date_short(t_in_m),
+                "ONSET TERAKHIR": fmt_date_short(grp["Tkh_Onset"].max() if grp["Tkh_Onset"].notna().any() else t_in_m),
                 "TARIKH TAMAT": fmt_date_short(t_in_m + pd.Timedelta(days=ip_d)),
+                "DUE (+1 BULAN)": "-",
+                "STATUS LEWAT": "-",
+                "_lewat_state": "DALAM_TEMPOH",
+                "_diff_due": -99,
                 "IO": str(grp["Pegawai_Penyiasat"].iloc[0]),
-                "DUE LAPORAN": "-",
                 "STATUS": "KEUTAMAAN",
             })
 
@@ -2950,6 +3139,7 @@ def build_survelan_wabak_tables(df_outbreaks, df_cases, report_date):
         df_tmt["BIL"] = range(1, len(df_tmt) + 1)
     df_blm = pd.DataFrame(belum_lap_rows)
     if not df_blm.empty:
+        df_blm = df_blm.sort_values(by="_diff_due", ascending=False).reset_index(drop=True)
         df_blm["BIL"] = range(1, len(df_blm) + 1)
 
     return df_akt, df_tmt, df_blm
@@ -2969,6 +3159,19 @@ def render_survelan_wabak_html(df_akt, df_tmt, df_blm, report_date):
         '<th class="sw-col-hdr" style="width:62px;">BIL<br>KES</th>'
         '<th class="sw-col-hdr" style="width:86px;">TARIKH<br>KEJADIAN</th>'
         '<th class="sw-col-hdr" style="width:86px;">TARIKH<br>TAMAT</th>'
+        '<th class="sw-col-hdr" style="width:135px;">PEGAWAI<br>PENYIASAT (IO)</th>'
+    )
+
+    hdr_lap_cells = (
+        '<th class="sw-col-hdr" style="width:38px;">BIL</th>'
+        '<th class="sw-col-hdr" style="width:62px;">ME</th>'
+        '<th class="sw-col-hdr" style="width:125px;">PENYAKIT</th>'
+        '<th class="sw-col-hdr" style="width:115px;">SUB-UNIT</th>'
+        '<th class="sw-col-hdr">LOKALITI / INSTITUSI KEJADIAN</th>'
+        '<th class="sw-col-hdr" style="width:92px;">ONSET<br>TERAKHIR</th>'
+        '<th class="sw-col-hdr" style="width:96px;">TARIKH DUE<br>(+1 BULAN)</th>'
+        '<th class="sw-col-hdr" style="width:132px;background:#fecaca !important;color:#7f1d1d !important;">STATUS KELEWATAN<br>(HARI)</th>'
+        '<th class="sw-col-hdr" style="width:62px;">BIL<br>KES</th>'
         '<th class="sw-col-hdr" style="width:135px;">PEGAWAI<br>PENYIASAT (IO)</th>'
     )
 
@@ -2999,9 +3202,52 @@ def render_survelan_wabak_html(df_akt, df_tmt, df_blm, report_date):
             )
         return "".join(parts)
 
+    def build_belum_lap_rows(df_sec):
+        nonlocal row_idx
+        if df_sec is None or df_sec.empty:
+            return '<tr><td colspan="10" class="sw-tiada">TIADA LAPORAN AKHIR TERTUNGGAK (100% SELESAI)</td></tr>'
+        parts = []
+        for _, r in df_sec.iterrows():
+            lok_raw = str(r.get("_lok_raw", r["LOKALITI / PREMIS"]))
+            lok_disp = str(r["LOKALITI / PREMIS"])
+            clickable_rows.append((lok_raw, str(r["PENYAKIT"])))
+            c_idx = row_idx
+            row_idx += 1
+
+            l_state = str(r.get("_lewat_state", "DALAM_TEMPOH"))
+            l_txt = html.escape(str(r.get("STATUS LEWAT", "-")))
+            if l_state == "LEWAT":
+                badge_html = f'<span class="sla-pill-red">🔴 {l_txt}</span>'
+                row_tint = "#fef2f2"
+                fg_tint = "#991b1b"
+            elif l_state == "DUE":
+                badge_html = f'<span style="background:#f59e0b;color:#fff;padding:2px 8px;border-radius:999px;font-weight:800;font-size:0.74rem;">🟠 {l_txt}</span>'
+                row_tint = "#fffbeb"
+                fg_tint = "#92400e"
+            else:
+                badge_html = f'<span class="sla-pill-ok">🟢 {l_txt}</span>'
+                row_tint = "#f0fdf4"
+                fg_tint = "#166534"
+
+            parts.append(
+                f"<tr>"
+                f'<td style="background:{row_tint};color:{fg_tint};font-weight:700;text-align:center;">{int(r["BIL"])}</td>'
+                f'<td style="background:#f8fafc;font-weight:700;text-align:center;">{html.escape(str(r["ME"]))}</td>'
+                f'<td style="background:{row_tint};color:{fg_tint};font-weight:700;text-align:left;">{html.escape(str(r["PENYAKIT"]))}</td>'
+                f'<td style="background:#f1f5f9;text-align:center;font-weight:600;">{html.escape(str(r["SUB-UNIT"]))}</td>'
+                f'<td class="sw-lok-link" data-sw-idx="{c_idx}" title="Klik untuk analisis lokaliti/institusi">{html.escape(lok_disp)}</td>'
+                f'<td style="background:#ffffff;text-align:center;font-weight:600;">{html.escape(str(r["ONSET TERAKHIR"]))}</td>'
+                f'<td style="background:#ffffff;text-align:center;font-weight:700;">{html.escape(str(r["DUE (+1 BULAN)"]))}</td>'
+                f'<td style="background:{row_tint};text-align:center;">{badge_html}</td>'
+                f'<td style="background:#ffffff;font-weight:700;text-align:right;">{int(r["BIL KES"])}</td>'
+                f'<td style="background:#ffffff;text-align:left;font-size:0.78rem;">{html.escape(str(r["IO"]))}</td>'
+                f"</tr>"
+            )
+        return "".join(parts)
+
     akt_body = build_sec_rows(df_akt, "#fee2e2", "#991b1b")
     tmt_body = build_sec_rows(df_tmt, "#dcfce7", "#166534")
-    blm_body = build_sec_rows(df_blm, "#fef3c7", "#92400e")
+    blm_body = build_belum_lap_rows(df_blm)
 
     html_out = (
         '<div class="sw-wrapper">'
@@ -3013,8 +3259,8 @@ def render_survelan_wabak_html(df_akt, df_tmt, df_blm, report_date):
         '<thead><tr><th colspan="10" class="sw-sec-tamat">✅ WABAK TAMAT TERKINI (DALAM TEMPOH 21 HARI)</th></tr>'
         f"<tr>{hdr_cells}</tr></thead><tbody>{tmt_body}</tbody></table>"
         '<table class="sw-table">'
-        '<thead><tr><th colspan="10" class="sw-sec-lap">⏳ PEMANTAUAN LAPORAN AKHIR WABAK BELUM DIHANTAR</th></tr>'
-        f"<tr>{hdr_cells}</tr></thead><tbody>{blm_body}</tbody></table>"
+        '<thead><tr><th colspan="10" class="sw-sec-lap">⏳ PEMANTAUAN KELEWATAN LAPORAN AKHIR WABAK BELUM HANTAR (KRITERIA: ≤ 1 BULAN DARI LAST ONSET)</th></tr>'
+        f"<tr>{hdr_lap_cells}</tr></thead><tbody>{blm_body}</tbody></table>"
         "</div>"
     )
     return html_out, clickable_rows
@@ -3032,11 +3278,15 @@ def render_survelan_wabak_png(df_akt, df_tmt, df_blm, report_date):
     f_cell = ImageFont.truetype(f_reg_p, 9 * scale)
     f_cell_b = ImageFont.truetype(f_bld_p, 9 * scale)
 
-    col_widths = [w * scale for w in [36, 54, 118, 108, 360, 112, 54, 78, 78, 152]]
+    col_widths = [w * scale for w in [36, 54, 115, 105, 342, 102, 102, 118, 48, 128]]
     total_w = sum(col_widths)
-    headers = [
+    headers_std = [
         ["BIL"], ["ME"], ["PENYAKIT"], ["SUB-UNIT"], ["LOKALITI / PREMIS"],
-        ["JENIS PREMIS"], ["KES"], ["TKH MULA"], ["TKH TAMAT"], ["IO PENYIASAT"]
+        ["JENIS PREMIS"], ["TKH MULA"], ["TKH TAMAT"], ["KES"], ["IO PENYIASAT"]
+    ]
+    headers_lap = [
+        ["BIL"], ["ME"], ["PENYAKIT"], ["SUB-UNIT"], ["LOKALITI / PREMIS"],
+        ["LAST ONSET"], ["DUE (+1 BLN)"], ["KELEWATAN"], ["KES"], ["IO PENYIASAT"]
     ]
 
     h_title, h_gap, h_sec, h_hdr, h_row, h_tiada, h_space, pad = (
@@ -3044,12 +3294,12 @@ def render_survelan_wabak_png(df_akt, df_tmt, df_blm, report_date):
     )
 
     secs = [
-        ("WABAK AKTIF & KES KEUTAMAAN TINGGI", "#991b1b", "#fee2e2", df_akt),
-        ("WABAK TAMAT TERKINI (21 HARI)", "#065f46", "#dcfce7", df_tmt),
-        ("LAPORAN AKHIR WABAK BELUM DIHANTAR", "#7c2d12", "#fef3c7", df_blm),
+        ("WABAK AKTIF & KES KEUTAMAAN TINGGI", "#991b1b", "#fee2e2", df_akt, False),
+        ("WABAK TAMAT TERKINI (21 HARI)", "#065f46", "#dcfce7", df_tmt, False),
+        ("KELEWATAN LAPORAN AKHIR BELUM HANTAR (<= 1 BULAN DARI LAST ONSET)", "#7c2d12", "#fef3c7", df_blm, True),
     ]
 
-    body_h = sum((len(d) * h_row if (d is not None and not d.empty) else h_tiada) + h_sec + h_hdr for _, _, _, d in secs)
+    body_h = sum((len(d) * h_row if (d is not None and not d.empty) else h_tiada) + h_sec + h_hdr for _, _, _, d, _ in secs)
     total_h = pad * 2 + h_title + h_gap + body_h + h_space * 2
 
     img = Image.new("RGB", (total_w + pad * 2, total_h), "#ffffff")
@@ -3070,7 +3320,7 @@ def render_survelan_wabak_png(df_akt, df_tmt, df_blm, report_date):
 
     def draw_l(box, text, font, fill="#000000"):
         x1, y1, x2, y2 = box
-        txt = text[:48] + ".." if len(text) > 50 else text
+        txt = text[:45] + ".." if len(text) > 47 else text
         th = draw.textbbox((0, 0), txt, font=font)[3] - draw.textbbox((0, 0), txt, font=font)[1]
         draw.text((x1 + 6 * scale, y1 + ((y2 - y1) - th) / 2), txt, font=font, fill=fill)
 
@@ -3080,13 +3330,14 @@ def render_survelan_wabak_png(df_akt, df_tmt, df_blm, report_date):
     draw_c((x0, y, x_end, y + h_title), [f"SURVEILLANCEWATCH PK CHERAS — STATUS WABAK ({fmt_date_short(report_date)})"], f_title, "#0f172a")
     y += h_title + h_gap
 
-    for idx_s, (s_title, s_bg, cell_tint, df_s) in enumerate(secs):
+    for idx_s, (s_title, s_bg, cell_tint, df_s, is_lap_sec) in enumerate(secs):
         draw.rectangle([x0, y, x_end, y + h_sec], fill=s_bg, outline=b_col, width=lw)
         draw_c((x0, y, x_end, y + h_sec), [s_title], f_sec, "#ffffff")
         y += h_sec
 
         cx = x0
-        for cw, h_lines in zip(col_widths, headers):
+        active_hdrs = headers_lap if is_lap_sec else headers_std
+        for cw, h_lines in zip(col_widths, active_hdrs):
             draw.rectangle([cx, y, cx + cw, y + h_hdr], fill="#fde68a", outline=b_col, width=lw)
             draw_c((cx, y, cx + cw, y + h_hdr), h_lines, f_hdr, "#0f172a")
             cx += cw
@@ -3099,24 +3350,41 @@ def render_survelan_wabak_png(df_akt, df_tmt, df_blm, report_date):
         else:
             for _, r in df_s.iterrows():
                 cx = x0
-                vals = [
-                    (str(int(r["BIL"])), cell_tint, "c", f_cell_b),
-                    (str(r["ME"]), "#f8fafc", "c", f_cell_b),
-                    (str(r["PENYAKIT"]), cell_tint, "l", f_cell_b),
-                    (str(r["SUB-UNIT"]), "#f1f5f9", "c", f_cell),
-                    (str(r["LOKALITI / PREMIS"]), "#ffffff", "l", f_cell),
-                    (str(r["JENIS PREMIS"])[:16], "#ffffff", "c", f_cell),
-                    (str(int(r["BIL KES"])), "#ffffff", "c", f_cell_b),
-                    (str(r["TARIKH MULA"]), "#ffffff", "c", f_cell),
-                    (str(r["TARIKH TAMAT"]), "#ffffff", "c", f_cell),
-                    (str(r["IO"])[:22], "#ffffff", "l", f_cell),
-                ]
-                for cw, (txt, bg, al, fn) in zip(col_widths, vals):
+                if is_lap_sec:
+                    l_st = str(r.get("_lewat_state", "DALAM_TEMPOH"))
+                    st_bg_c = "#fecaca" if l_st == "LEWAT" else ("#fde68a" if l_st == "DUE" else "#dcfce7")
+                    st_fg_c = "#991b1b" if l_st == "LEWAT" else ("#92400e" if l_st == "DUE" else "#166534")
+                    vals = [
+                        (str(int(r["BIL"])), st_bg_c, "c", f_cell_b, st_fg_c),
+                        (str(r["ME"]), "#f8fafc", "c", f_cell_b, "#0f172a"),
+                        (str(r["PENYAKIT"]), st_bg_c, "l", f_cell_b, st_fg_c),
+                        (str(r["SUB-UNIT"]), "#f1f5f9", "c", f_cell, "#0f172a"),
+                        (str(r["LOKALITI / PREMIS"]), "#ffffff", "l", f_cell, "#0f172a"),
+                        (str(r["ONSET TERAKHIR"]), "#ffffff", "c", f_cell, "#0f172a"),
+                        (str(r["DUE (+1 BULAN)"]), "#ffffff", "c", f_cell_b, "#0f172a"),
+                        (str(r["STATUS LEWAT"]), st_bg_c, "c", f_cell_b, st_fg_c),
+                        (str(int(r["BIL KES"])), "#ffffff", "c", f_cell_b, "#0f172a"),
+                        (str(r["IO"])[:20], "#ffffff", "l", f_cell, "#0f172a"),
+                    ]
+                else:
+                    vals = [
+                        (str(int(r["BIL"])), cell_tint, "c", f_cell_b, "#0f172a"),
+                        (str(r["ME"]), "#f8fafc", "c", f_cell_b, "#0f172a"),
+                        (str(r["PENYAKIT"]), cell_tint, "l", f_cell_b, "#0f172a"),
+                        (str(r["SUB-UNIT"]), "#f1f5f9", "c", f_cell, "#0f172a"),
+                        (str(r["LOKALITI / PREMIS"]), "#ffffff", "l", f_cell, "#0f172a"),
+                        (str(r["JENIS PREMIS"])[:14], "#ffffff", "c", f_cell, "#0f172a"),
+                        (str(r["TARIKH MULA"]), "#ffffff", "c", f_cell, "#0f172a"),
+                        (str(r["TARIKH TAMAT"]), "#ffffff", "c", f_cell, "#0f172a"),
+                        (str(int(r["BIL KES"])), "#ffffff", "c", f_cell_b, "#0f172a"),
+                        (str(r["IO"])[:20], "#ffffff", "l", f_cell, "#0f172a"),
+                    ]
+                for cw, (txt, bg, al, fn, fg_col) in zip(col_widths, vals):
                     draw.rectangle([cx, y, cx + cw, y + h_row], fill=bg, outline=b_col, width=lw)
                     if al == "c":
-                        draw_c((cx, y, cx + cw, y + h_row), [txt], fn, "#0f172a")
+                        draw_c((cx, y, cx + cw, y + h_row), [txt], fn, fg_col)
                     else:
-                        draw_l((cx, y, cx + cw, y + h_row), txt, fn, "#0f172a")
+                        draw_l((cx, y, cx + cw, y + h_row), txt, fn, fg_col)
                     cx += cw
                 y += h_row
         if idx_s < len(secs) - 1:
@@ -4129,6 +4397,8 @@ if uploaded_files or base_enotis or base_local:
                 ),
                 unsafe_allow_html=True,
             )
+        _, _, top_lap_meta = compute_final_report_delay_audit(df_ob[df_ob["Epid_Tahun"] == curr_yr] if not df_ob.empty else df_ob, data_ref_date)
+        n_lap_lewat_1m = top_lap_meta["belum_lewat"]    
         with ek4:
             st.markdown(
                 build_glass_kpi_html(
@@ -5289,6 +5559,179 @@ if uploaded_files or base_enotis or base_local:
 
                 if df_enf_342 is not None and not df_enf_342.empty:
                     with st.expander(f"⚖️ Rekod Penguatkuasaan Klinik Seksyen 10(2) Akta 342 Sedia Ada ({len(df_enf_342)} Pemeriksaan)"):
+                # --- PEMANTAUAN KELEWATAN PENGHANTARAN LAPORAN AKHIR WABAK (KRITERIA: <= 1 BULAN DARI TARIKH LAST ONSET) ---
+                st.markdown("---")
+                st.subheader("📑 Pemantauan Kelewatan Penghantaran Laporan Akhir Wabak (Kriteria: ≤ 1 Bulan dari Tarikh Last Onset)")
+
+                lap_ref_col1, lap_ref_col2 = st.columns([1.3, 1.7])
+                with lap_ref_col1:
+                    lap_eval_dt = st.date_input(
+                        "📅 Tarikh Kiraan Kelewatan Semasa:",
+                        value=today_my.date() if today_my >= data_ref_date else data_ref_date.date(),
+                        key="ai_lap_akhir_eval_dt",
+                    )
+                with lap_ref_col2:
+                    lap_filter_mode = st.selectbox(
+                        "🗂️ Tapis Senarai Laporan Akhir Wabak:",
+                        options=[
+                            "Belum Dihantar Sahaja (Tindakan Segera IO)",
+                            "Semua Rekod Lewat (Belum Hantar Lewat + Selesai Hantar Lewat)",
+                            "Semua Rekod Wabak (Keseluruhan)",
+                        ],
+                        index=0,
+                        key="ai_lap_akhir_filter_mode",
+                    )
+
+                df_ob_eval = df_ob[df_ob["Epid_Tahun"] == curr_yr].copy() if not df_ob.empty else pd.DataFrame()
+                df_lap_audit, df_lap_io, lap_meta = compute_final_report_delay_audit(df_ob_eval, pd.Timestamp(lap_eval_dt))
+
+                lk_a1, lk_a2, lk_a3, lk_a4 = st.columns(4)
+                with lk_a1:
+                    st.markdown(
+                        build_glass_kpi_html(
+                            "Belum Hantar & Lewat (>1 Bln)",
+                            str(lap_meta["belum_lewat"]),
+                            f"Maks lewat semasa: <b>{lap_meta['max_hari_belum_lewat']} hari</b>",
+                            "🔴 Laporan Akhir Belum Hantar & Melepasi 1 Bulan",
+                            "Bilangan wabak yang masih belum dihantar laporan akhir dan telah melepasi tempoh 1 bulan dari Tarikh Onset Terakhir.",
+                            "Hari Lewat = Tarikh Kiraan Semasa − (Tarikh Last Onset + 1 Bulan) > 0",
+                            f"<b>{lap_meta['belum_lewat']} laporan</b> tertunggak melebihi 1 bulan (maksimum <b>{lap_meta['max_hari_belum_lewat']} hari</b>).",
+                            accent_color="#dc2626" if lap_meta["belum_lewat"] > 0 else "#059669",
+                        ),
+                        unsafe_allow_html=True,
+                    )
+                with lk_a2:
+                    st.markdown(
+                        build_glass_kpi_html(
+                            "Belum Hantar (Dalam Tempoh)",
+                            str(lap_meta["belum_dalam_tempoh"]),
+                            f"Jumlah belum hantar: <b>{lap_meta['belum_total']} laporan</b>",
+                            "⏳ Laporan Akhir Belum Hantar (Masih Dalam Tempoh 1 Bulan)",
+                            "Wabak yang belum dihantar laporan akhir tetapi masih mempunyai baki hari sebelum tarikh akhir 1 bulan dari Last Onset.",
+                            "Baki Hari = (Tarikh Last Onset + 1 Bulan) − Tarikh Kiraan Semasa ≥ 0",
+                            f"<b>{lap_meta['belum_dalam_tempoh']} laporan</b> masih dalam tempoh 1 bulan.",
+                            accent_color="#d97706" if lap_meta["belum_dalam_tempoh"] > 0 else "#059669",
+                        ),
+                        unsafe_allow_html=True,
+                    )
+                with lk_a3:
+                    st.markdown(
+                        build_glass_kpi_html(
+                            "Selesai (Dihantar Lewat >1 Bln)",
+                            str(lap_meta["selesai_lewat"]),
+                            f"Daripada <b>{lap_meta['selesai_total']}</b> laporan selesai",
+                            "🟠 Rekod Laporan Selesai Tetapi Dihantar Melebihi 1 Bulan",
+                            "Mengukur bilangan laporan akhir yang telah selesai dimuat naik tetapi tarikh penghantarannya melebihi 1 bulan daripada Tarikh Last Onset.",
+                            "Hari Lewat Hantar = Tarikh Upload Laporan − (Tarikh Last Onset + 1 Bulan) > 0",
+                            f"<b>{lap_meta['selesai_lewat']} laporan</b> dihantar melepasi tempoh 1 bulan; <b>{lap_meta['selesai_patuh']} laporan</b> patuh ≤1 bulan.",
+                            accent_color="#d97706" if lap_meta["selesai_lewat"] > 0 else "#059669",
+                        ),
+                        unsafe_allow_html=True,
+                    )
+                with lk_a4:
+                    st.markdown(
+                        build_glass_kpi_html(
+                            "Pematuhan Hantar ≤1 Bulan",
+                            f"{lap_meta['kadar_patuh_pct']:.1f}%",
+                            f"Patuh ≤1 Bulan: <b>{lap_meta['selesai_patuh']} wabak</b>",
+                            "✅ Kadar Pematuhan Penghantaran Laporan Akhir ≤1 Bulan",
+                            "Peratus laporan akhir wabak yang berjaya dihantar dalam tempoh ≤1 bulan dari Tarikh Onset Terakhir.",
+                            "(Bil. Selesai Patuh ≤1 Bulan ÷ Bil. Wabak Cukup Tempoh) × 100",
+                            f"Pencapaian semasa: <b>{lap_meta['kadar_patuh_pct']:.1f}%</b>.",
+                            accent_color="#059669" if lap_meta["kadar_patuh_pct"] >= 85.0 else "#dc2626",
+                        ),
+                        unsafe_allow_html=True,
+                    )
+
+                if not df_lap_audit.empty:
+                    if "Belum Dihantar Sahaja" in lap_filter_mode:
+                        df_lap_view = df_lap_audit[df_lap_audit["Status Laporan"] == "BELUM DIHANTAR"].copy()
+                    elif "Semua Rekod Lewat" in lap_filter_mode:
+                        df_lap_view = df_lap_audit[df_lap_audit["Lewat (Hari)"] > 0].copy()
+                    else:
+                        df_lap_view = df_lap_audit.copy()
+
+                    lc_1, lc_2 = st.columns([0.95, 1.35])
+                    with lc_1:
+                        if not df_lap_io.empty:
+                            plot_io = df_lap_io.copy()
+                            plot_io["Jumlah Lewat"] = plot_io["Belum Hantar (Lewat)"] + plot_io["Selesai (Lewat >1Bln)"]
+                            plot_io = plot_io.sort_values(by=["Belum Hantar (Lewat)", "Jumlah Lewat"], ascending=[True, True])
+                            fig_lap_io = go.Figure()
+                            fig_lap_io.add_trace(go.Bar(
+                                y=plot_io["Pegawai Penyiasat (IO)"],
+                                x=plot_io["Belum Hantar (Lewat)"],
+                                orientation="h",
+                                name="Belum Hantar & Lewat (>1 Bln)",
+                                marker_color="#dc2626",
+                            ))
+                            fig_lap_io.add_trace(go.Bar(
+                                y=plot_io["Pegawai Penyiasat (IO)"],
+                                x=plot_io["Selesai (Lewat >1Bln)"],
+                                orientation="h",
+                                name="Selesai (Hantar Lewat >1 Bln)",
+                                marker_color="#f59e0b",
+                            ))
+                            fig_lap_io.add_trace(go.Bar(
+                                y=plot_io["Pegawai Penyiasat (IO)"],
+                                x=plot_io["Patuh (≤1 Bulan)"],
+                                orientation="h",
+                                name="Patuh (≤1 Bulan)",
+                                marker_color="#10b981",
+                            ))
+                            fig_lap_io.update_layout(
+                                barmode="stack",
+                                height=340,
+                                xaxis_title="Bilangan Laporan Wabak",
+                                yaxis_title="",
+                                margin=dict(t=16, b=10, l=10, r=14),
+                                paper_bgcolor="rgba(255,255,255,0.75)",
+                                plot_bgcolor="rgba(255,255,255,0.55)",
+                                legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+                            )
+                            st.plotly_chart(fig_lap_io, use_container_width=True, key="ai_lap_akhir_io_bar")
+
+                    with lc_2:
+                        disp_cols_lap = [
+                            "No. Rujukan", "ME", "Penyakit", "Lokaliti / Premis",
+                            "Pegawai Penyiasat (IO)", "Onset Terakhir", "Due (+1 Bulan)",
+                            "Tkh Hantar", "Kategori Kelewatan", "Ringkasan Masa",
+                        ]
+                        lap_badges = {
+                            "Kategori Kelewatan": {
+                                "BELUM HANTAR (LEWAT)": ("#fee2e2", "#991b1b"),
+                                "HARI AKHIR (DUE HARI INI)": ("#fef3c7", "#92400e"),
+                                "DALAM TEMPOH (BELUM HANTAR)": ("#e0f2fe", "#075985"),
+                                "SELESAI (HANTAR LEWAT)": ("#ffedd5", "#9a3412"),
+                                "PATUH (≤1 BULAN)": ("#dcfce7", "#166534"),
+                            }
+                        }
+                        st.markdown(
+                            build_ai_hover_card_html(
+                                "aud_lap_akhir_card",
+                                f"📋 Jadual Kelewatan Laporan Akhir Wabak ({len(df_lap_view)} Rekod)",
+                                df_to_styled_html_table(df_lap_view[disp_cols_lap].head(30), badge_cols=lap_badges),
+                                "📑 Kriteria Kelewatan Laporan Akhir (1 Bulan dari Tarikh Last Onset)",
+                                "Menunjukkan tarikh Onset Terakhir, tarikh akhir penghantaran (+1 bulan kalendar), serta bilangan hari lewat atau baki hari bagi setiap wabak.",
+                                "Tarikh Due = Onset Terakhir + 1 Bulan  |  Lewat (Hari) = Tarikh Hantar/Semasa − Tarikh Due",
+                                f"Belum hantar & lewat: <b>{lap_meta['belum_lewat']} wabak</b> | Selesai tetapi lewat: <b>{lap_meta['selesai_lewat']} wabak</b>.",
+                            ),
+                            unsafe_allow_html=True,
+                        )
+                        csv_lap_cols = [
+                            "No. Rujukan", "ME", "Sub-Unit", "Penyakit", "Lokaliti / Premis",
+                            "Pegawai Penyiasat (IO)", "Onset Terakhir", "Due (+1 Bulan)",
+                            "Tkh Hantar", "Status Laporan", "Kategori Kelewatan", "Lewat (Hari)", "Ringkasan Masa",
+                        ]
+                        st.download_button(
+                            "📥 Muat Turun Audit Kelewatan Laporan Akhir Wabak (.CSV)",
+                            data=df_to_excel_safe_csv_bytes(df_lap_view[csv_lap_cols]),
+                            file_name=f"Audit_Kelewatan_Laporan_Akhir_Wabak_{curr_yr}.csv",
+                            mime="text/csv",
+                            use_container_width=True,
+                        )
+                else:
+                    st.info("Muat naik buku kerja tempatan CDC & Survelan (helaian LAPORAN WABAK) untuk memantau kelewatan laporan akhir.")        
                         st.dataframe(df_enf_342, use_container_width=True, hide_index=True)
 
             with ai_t3:
