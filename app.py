@@ -4514,14 +4514,25 @@ def render_ai_qa_visuals_and_response(question, analytics, anchor_date, embedded
                 fig_rk.update_layout(height=320, margin=dict(t=14, b=10, l=10, r=10), yaxis_title="", paper_bgcolor="rgba(255,255,255,0.75)", plot_bgcolor="rgba(255,255,255,0.55)")
                 st.plotly_chart(fig_rk, use_container_width=True, key="qa_rk_bar_tdpb")
 
-    if embedded_api_key:
+  if embedded_api_key:
+        poa_meta_clean = {k: v for k, v in poa_meta.items() if k != "poa_breach_map"}
+        poa_meta_clean["ringkasan_kes_gagal_poa"] = [
+            {
+                "kod": info.get("kod", ""),
+                "indikator": info.get("label", ""),
+                "status": info.get("status", ""),
+                "bil_rekod_gagal": int(info.get("n_breach", 0)),
+            }
+            for info in poa_meta.get("poa_breach_map", {}).values()
+            if info.get("n_breach", 0) > 0
+        ]
         fact_packet = {
             "tarikh_laporan": fmt_date_short(anchor_date),
             "penyakit_fokus": f_dis,
             "kecerunan_mingguan": round(slope, 2),
             "ramalan_4_minggu_95CI": df_forecast.to_dict(orient="records") if not df_forecast.empty else [],
             "kpi_poa_cdc_2026": df_poa_kpis.to_dict(orient="records") if not df_poa_kpis.empty else [],
-            "pematuhan_72_jam": poa_meta,
+            "pematuhan_72_jam": poa_meta_clean,
             "fasiliti_lewat_akta342": df_off_sum.head(8).to_dict(orient="records") if not df_off_sum.empty else [],
             "risiko_wabak_tertinggi": df_active_risk.head(8).to_dict(orient="records") if not df_active_risk.empty else [],
             "ringkasan_lokaliti": lok_sum,
@@ -4538,7 +4549,7 @@ def render_ai_qa_visuals_and_response(question, analytics, anchor_date, embedded
                 "Jawab dalam Bahasa Melayu yang padat, profesional dan HANYA berdasarkan angka dalam JSON DATA_SAHIH. "
                 "Jangan reka sebarang angka di luar JSON."
             )
-            usr_p = f"DATA_SAHIH:\n{json.dumps(fact_packet, ensure_ascii=False, indent=2)}\n\nSOALAN: {question}"
+            usr_p = f"DATA_SAHIH:\n{json.dumps(fact_packet, ensure_ascii=False, indent=2, default=str)}\n\nSOALAN: {question}"
             txt_ai, lbl_ai, err_c = call_gemini_thinking_free_tier(embedded_api_key, sys_p, usr_p)
             if txt_ai and lbl_ai:
                 st.session_state.ai_tdpb_cache[cache_k] = (txt_ai, lbl_ai)
