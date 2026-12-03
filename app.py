@@ -1582,8 +1582,9 @@ def df_to_excel_safe_csv_bytes(df_in):
             df_exp[col] = df_exp[col].apply(
                 lambda v: f'="{v}"' if isinstance(v, str) and re.match(r"^\d{2}/\d{2}/\d{4}$", v.strip()) else v
             )
-    return df_exp.to_csv(index=False).encode("utf-8-sig")    
-    def fix_upload_date_vs_onset(t_ons_ser, t_upl_ser):
+    return df_exp.to_csv(index=False).encode("utf-8-sig")   
+    
+def fix_upload_date_vs_onset(t_ons_ser, t_upl_ser):
     """Membetulkan sel Tarikh Upload Laporan yang tersimpan terbalik (MM/DD) jika ia kelihatan lebih awal daripada Onset Terakhir."""
     if t_upl_ser is None or len(t_upl_ser) == 0:
         return t_upl_ser
