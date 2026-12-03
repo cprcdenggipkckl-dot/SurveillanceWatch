@@ -3399,7 +3399,7 @@ def render_survelan_wabak_png(df_akt, df_tmt, df_blm, report_date):
 # =========================================================
 # ENJIN ANALITIK AI SURVELAN, KPI POA CDC 2026 & AUDIT AKTA 342 / >72 JAM
 # =========================================================
-def compute_poa_cdc_summary(df_sub, df_ob_sub=None):
+def compute_poa_cdc_summary(df_sub, df_ob_sub=None, privacy_on=True, eval_date=None):
     empty_meta = {
         "sla_72j_pct": 0.0,
         "sla_72j_num": 0,
@@ -3407,27 +3407,79 @@ def compute_poa_cdc_summary(df_sub, df_ob_sub=None):
         "sla_72j_late": 0,
         "n_achieved": 0,
         "n_total_ind": 0,
+        "n_unmet": 0,
+        "poa_breach_map": {},
     }
     if df_sub is None or df_sub.empty:
         return pd.DataFrame(), empty_meta
 
-    # Analisa Pematuhan Kes Daftar <= 72 jam (<= 3 hari) KHUSUS ke atas DAFTAR KES sahaja (bukan Daftar Notifikasi / Abai)
+    ref_eval_dt = pd.Timestamp(eval_date).normalize() if eval_date is not None else get_today_malaysia()
+
+    # Analisa Pematuhan Kes Daftar <= 72 jam (<= 3 hari) KHUSUS ke atas DAFTAR KES sahaja
     df_dk_72 = df_sub[df_sub["Status_Kes"] == "DAFTAR KES"]
     den_72 = len(df_dk_72)
     num_72 = int((~df_dk_72["Lewat_72Jam"]).sum())
     late_72 = int(df_dk_72["Lewat_72Jam"].sum())
     pct_72 = round((num_72 / max(den_72, 1)) * 100.0, 1) if den_72 > 0 else 100.0
 
-    def make_poa_row(kod, label, num, den, target_pct):
+    breach_map = {}
+
+    def build_case_breach_df(df_bad, start_col, end_col, days_ser, start_hdr, end_hdr, had_label, extra_note_fn=None):
+        if df_bad is None or df_bad.empty:
+            return pd.DataFrame()
+        tmp = df_bad.copy()
+        tmp["_days_poa"] = pd.to_numeric(days_ser.loc[tmp.index], errors="coerce").fillna(0).astype(int)
+        tmp = tmp.sort_values(by="_days_poa", ascending=False)
+        notes = []
+        for _, rr in tmp.iterrows():
+            if extra_note_fn is not None:
+                notes.append(extra_note_fn(rr))
+            else:
+                u1 = str(rr.get("Ujian_Makmal_1", "-"))
+                k1 = str(rr.get("Keputusan_Makmal_1", "-"))
+                notes.append(f"{u1}: {k1}" if u1 != "-" else str(rr.get("Status_Kes", "-")))
+        return pd.DataFrame({
+            "Bil": range(1, len(tmp) + 1),
+            "ID Rekod": tmp["Record_ID"].astype(str).values,
+            "Nama Kes": [mask_patient_name(n, privacy_on) for n in tmp["Nama_Pesakit"]],
+            "No. KP": [mask_ic_no(ic, privacy_on) for ic in tmp["No_KP"]],
+            "Penyakit": tmp["Penyakit"].astype(str).values,
+            start_hdr: [fmt_date_short(d) for d in tmp[start_col]],
+            end_hdr: [fmt_date_short(d) for d in tmp[end_col]],
+            "Tempoh (Hari)": tmp["_days_poa"].values,
+            "Had Sasaran POA": [had_label] * len(tmp),
+            "Pegawai Penyiasat (IO)": tmp["Pegawai_Penyiasat"].astype(str).values,
+            "Fasiliti Pemberitahu": tmp["Fasiliti_Pemberitahu"].astype(str).values,
+            "Lokaliti": tmp["Lokaliti"].astype(str).values,
+            "Maklumat Makmal / Catatan": notes,
+        })
+
+    def make_poa_row(kod, label, num, den, target_pct, breach_df, rule_desc):
         if den <= 0:
             pct = 100.0
             gap = 0
+            req = 0
             st_poa = "TIADA KES (PATUH)"
         else:
             pct = round((num / den) * 100.0, 1)
             req = int(np.ceil((target_pct / 100.0) * den))
             gap = int(num - req)
             st_poa = "TERCAPAI" if pct >= target_pct else "TIDAK TERCAPAI"
+
+        breach_map[kod] = {
+            "kod": kod,
+            "label": label,
+            "pct": pct,
+            "target_pct": float(target_pct),
+            "num": int(num),
+            "den": int(den),
+            "req": int(req),
+            "gap": int(gap),
+            "status": st_poa,
+            "n_breach": int(len(breach_df)) if breach_df is not None else 0,
+            "rule_desc": rule_desc,
+            "df_breach": breach_df if breach_df is not None else pd.DataFrame(),
+        }
         return {
             "Kod": kod,
             "Indikator POA CDC 2026": label,
@@ -3443,69 +3495,156 @@ def compute_poa_cdc_summary(df_sub, df_ob_sub=None):
     # 1. POA FWBD 1: Kes KRM diambil tindakan <= 24 jam dari Tkh Input Notifikasi (Sasaran >= 95%)
     krm = df_sub[df_sub["Penyakit"] == "KERACUNAN MAKANAN"].copy()
     if not krm.empty:
-        d_krm = (krm["Tkh_Tindakan_Awal"].fillna(krm["Tkh_Tindakan_Akhir"]) - krm["Tkh_Input"]).dt.days
-        n_krm = int((d_krm.notna() & (d_krm <= 1)).sum())
+        krm["_t_act_poa"] = krm["Tkh_Tindakan_Awal"].fillna(krm["Tkh_Tindakan_Akhir"])
+        d_krm = (krm["_t_act_poa"].dt.normalize() - krm["Tkh_Input"].dt.normalize()).dt.days
+        ok_krm = d_krm.notna() & (d_krm <= 1)
+        n_krm = int(ok_krm.sum())
+        bad_krm = build_case_breach_df(krm[~ok_krm], "Tkh_Input", "_t_act_poa", d_krm.fillna(999), "Tkh Input Notif", "Tkh Tindakan", "≤ 1 Hari (24 Jam)")
     else:
-        n_krm = 0
-    rows.append(make_poa_row("FWBD-1", "KRM Diambil Tindakan ≤ 24 Jam (eNotis)", n_krm, len(krm), 95.0))
+        n_krm, bad_krm = 0, pd.DataFrame()
+    rows.append(make_poa_row("FWBD-1", "KRM Diambil Tindakan ≤ 24 Jam (eNotis)", n_krm, len(krm), 95.0, bad_krm, "Tkh Tindakan Awal − Tkh Input Notifikasi ≤ 1 hari (24 jam)"))
 
     # 2. POA FWBD 2: Kes Tifoid diambil tindakan <= 24 jam dari Tkh Input Notifikasi (Sasaran >= 95%)
     tif = df_sub[df_sub["Penyakit"] == "TIFOID"].copy()
     if not tif.empty:
-        d_tif = (tif["Tkh_Tindakan_Awal"].fillna(tif["Tkh_Tindakan_Akhir"]) - tif["Tkh_Input"]).dt.days
-        n_tif = int((d_tif.notna() & (d_tif <= 1)).sum())
+        tif["_t_act_poa"] = tif["Tkh_Tindakan_Awal"].fillna(tif["Tkh_Tindakan_Akhir"])
+        d_tif = (tif["_t_act_poa"].dt.normalize() - tif["Tkh_Input"].dt.normalize()).dt.days
+        ok_tif = d_tif.notna() & (d_tif <= 1)
+        n_tif = int(ok_tif.sum())
+        bad_tif = build_case_breach_df(tif[~ok_tif], "Tkh_Input", "_t_act_poa", d_tif.fillna(999), "Tkh Input Notif", "Tkh Tindakan", "≤ 1 Hari (24 Jam)")
     else:
-        n_tif = 0
-    rows.append(make_poa_row("FWBD-2", "Tifoid Diambil Tindakan ≤ 24 Jam (eNotis)", n_tif, len(tif), 95.0))
+        n_tif, bad_tif = 0, pd.DataFrame()
+    rows.append(make_poa_row("FWBD-2", "Tifoid Diambil Tindakan ≤ 24 Jam (eNotis)", n_tif, len(tif), 95.0, bad_tif, "Tkh Tindakan Awal − Tkh Input Notifikasi ≤ 1 hari (24 jam)"))
 
     # 3. POA Zoonosis 3: Kes HFMD didaftar <= 72 jam (3 hari) dari Tkh Input Notifikasi (Sasaran >= 90%)
     hfmd_dk = df_sub[(df_sub["Penyakit"] == "HFMD") & (df_sub["Status_Kes"] == "DAFTAR KES")].copy()
     if not hfmd_dk.empty:
-        d_hfmd_reg = (hfmd_dk["Tkh_Daftar_Kes"].fillna(hfmd_dk["Tkh_Tindakan_Akhir"]) - hfmd_dk["Tkh_Input"]).dt.days
-        n_hfmd_reg = int((d_hfmd_reg.notna() & (d_hfmd_reg <= 3)).sum())
+        hfmd_dk["_t_reg_poa"] = hfmd_dk["Tkh_Daftar_Kes"].fillna(hfmd_dk["Tkh_Tindakan_Akhir"])
+        d_hfmd_reg = (hfmd_dk["_t_reg_poa"].dt.normalize() - hfmd_dk["Tkh_Input"].dt.normalize()).dt.days
+        ok_hfmd_reg = d_hfmd_reg.notna() & (d_hfmd_reg <= 3)
+        n_hfmd_reg = int(ok_hfmd_reg.sum())
+        bad_hfmd_reg = build_case_breach_df(hfmd_dk[~ok_hfmd_reg], "Tkh_Input", "_t_reg_poa", d_hfmd_reg.fillna(999), "Tkh Input Notif", "Tkh Daftar Kes", "≤ 3 Hari (72 Jam)")
     else:
-        n_hfmd_reg = 0
-    rows.append(make_poa_row("ZOO-3", "HFMD Daftar Kes ≤ 72 Jam (3 Hari)", n_hfmd_reg, len(hfmd_dk), 90.0))
+        n_hfmd_reg, bad_hfmd_reg = 0, pd.DataFrame()
+    rows.append(make_poa_row("ZOO-3", "HFMD Daftar Kes ≤ 72 Jam (3 Hari)", n_hfmd_reg, len(hfmd_dk), 90.0, bad_hfmd_reg, "Tkh Daftar Kes − Tkh Input Notifikasi ≤ 3 hari (72 jam)"))
 
     # 4. POA Zoonosis 4: Kes Daftar HFMD dinotifikasi <= 24 jam dari Tarikh Diagnosis (Sasaran >= 97%)
     hfmd_diag = hfmd_dk[hfmd_dk["Tkh_Diagnosis"].notna() & hfmd_dk["Tkh_Notifikasi"].notna()].copy()
-    n_hfmd_24 = int(((hfmd_diag["Tkh_Notifikasi"] - hfmd_diag["Tkh_Diagnosis"]).dt.days <= 1).sum()) if not hfmd_diag.empty else 0
-    rows.append(make_poa_row("ZOO-4", "HFMD Dinotifikasi ≤ 24 Jam dari Diagnosis", n_hfmd_24, len(hfmd_diag), 97.0))
+    if not hfmd_diag.empty:
+        d_h24 = (hfmd_diag["Tkh_Notifikasi"].dt.normalize() - hfmd_diag["Tkh_Diagnosis"].dt.normalize()).dt.days
+        ok_h24 = d_h24 <= 1
+        n_hfmd_24 = int(ok_h24.sum())
+        bad_h24 = build_case_breach_df(hfmd_diag[~ok_h24], "Tkh_Diagnosis", "Tkh_Notifikasi", d_h24, "Tkh Diagnosis", "Tkh Notifikasi", "≤ 1 Hari (24 Jam)")
+    else:
+        n_hfmd_24, bad_h24 = 0, pd.DataFrame()
+    rows.append(make_poa_row("ZOO-4", "HFMD Dinotifikasi ≤ 24 Jam dari Diagnosis", n_hfmd_24, len(hfmd_diag), 97.0, bad_h24, "Tkh Notifikasi − Tarikh Diagnosis ≤ 1 hari (24 jam)"))
 
     # 5. POA Zoonosis 5: Kes Daftar COVID-19 dinotifikasi <= 24 jam dari Tarikh Diagnosis (Sasaran >= 70%)
     cov_dk = df_sub[(df_sub["Penyakit"] == "COVID-19") & (df_sub["Status_Kes"] == "DAFTAR KES")].copy()
     cov_diag = cov_dk[cov_dk["Tkh_Diagnosis"].notna() & cov_dk["Tkh_Notifikasi"].notna()].copy()
-    n_cov_24 = int(((cov_diag["Tkh_Notifikasi"] - cov_diag["Tkh_Diagnosis"]).dt.days <= 1).sum()) if not cov_diag.empty else 0
-    rows.append(make_poa_row("ZOO-5", "COVID-19 Dinotifikasi ≤ 24 Jam dari Diagnosis", n_cov_24, len(cov_diag), 70.0))
+    if not cov_diag.empty:
+        d_c24 = (cov_diag["Tkh_Notifikasi"].dt.normalize() - cov_diag["Tkh_Diagnosis"].dt.normalize()).dt.days
+        ok_c24 = d_c24 <= 1
+        n_cov_24 = int(ok_c24.sum())
+        bad_c24 = build_case_breach_df(cov_diag[~ok_c24], "Tkh_Diagnosis", "Tkh_Notifikasi", d_c24, "Tkh Diagnosis", "Tkh Notifikasi", "≤ 1 Hari (24 Jam)")
+    else:
+        n_cov_24, bad_c24 = 0, pd.DataFrame()
+    rows.append(make_poa_row("ZOO-5", "COVID-19 Dinotifikasi ≤ 24 Jam dari Diagnosis", n_cov_24, len(cov_diag), 70.0, bad_c24, "Tkh Notifikasi − Tarikh Diagnosis ≤ 1 hari (24 jam)"))
 
     # 6. POA Zoonosis 1: Kes Daftar Leptospirosis didaftar <= 7 hari selepas keputusan makmal (Sasaran >= 95%)
     lepto_dk = df_sub[(df_sub["Penyakit"] == "LEPTOSPIROSIS") & (df_sub["Status_Kes"] == "DAFTAR KES")].copy()
     if not lepto_dk.empty:
-        ref_lab = lepto_dk["Tkh_Keputusan_1"].fillna(lepto_dk["Tkh_Input"])
-        d_lep = (lepto_dk["Tkh_Daftar_Kes"].fillna(lepto_dk["Tkh_Tindakan_Akhir"]) - ref_lab).dt.days
-        n_lep = int((d_lep.notna() & (d_lep <= 7)).sum())
+        lepto_dk["_ref_lab1"] = lepto_dk["Tkh_Keputusan_1"].fillna(lepto_dk["Tkh_Input"])
+        lepto_dk["_t_reg_lep"] = lepto_dk["Tkh_Daftar_Kes"].fillna(lepto_dk["Tkh_Tindakan_Akhir"])
+        d_lep = (lepto_dk["_t_reg_lep"].dt.normalize() - lepto_dk["_ref_lab1"].dt.normalize()).dt.days
+        ok_lep = d_lep.notna() & (d_lep <= 7)
+        n_lep = int(ok_lep.sum())
+        bad_lep = build_case_breach_df(
+            lepto_dk[~ok_lep],
+            "_ref_lab1",
+            "_t_reg_lep",
+            d_lep.fillna(999),
+            "Tkh Keputusan Makmal 1",
+            "Tkh Daftar Kes",
+            "≤ 7 Hari Selepas Makmal",
+            extra_note_fn=lambda rr: f"Ujian 1: {rr.get('Ujian_Makmal_1','-')} ({rr.get('Keputusan_Makmal_1','-')}) | Pengesahan: {rr.get('Ujian_Makmal_2','-')} ({rr.get('Keputusan_Makmal_2','-')})",
+        )
     else:
-        n_lep = 0
-    rows.append(make_poa_row("ZOO-1", "Leptospirosis Daftar ≤ 7 Hari Selepas Makmal", n_lep, len(lepto_dk), 95.0))
+        n_lep, bad_lep = 0, pd.DataFrame()
+    rows.append(make_poa_row("ZOO-1", "Leptospirosis Daftar ≤ 7 Hari Selepas Makmal", n_lep, len(lepto_dk), 95.0, bad_lep, "Tkh Daftar Kes − Tkh Keputusan Ujian Makmal Pertama ≤ 7 hari"))
 
-    # 7. POA VPD 2: Kes Disyaki Measles disiasat / diambil tindakan <= 48 jam (Sasaran >= 85%)
+    # 7. POA Zoonosis 2: Kes Daftar Probable Leptospirosis dibuat ujian pengesahan MAT/PCR (Sasaran >= 85%)
+    if not lepto_dk.empty:
+        has_conf = (
+            lepto_dk["Ujian_Makmal_2"].notna()
+            & (~lepto_dk["Ujian_Makmal_2"].astype(str).str.strip().str.upper().isin(["", "-", "NAN", "NONE", "TIADA", "NIL"]))
+        ) | (
+            lepto_dk["Ujian_Makmal_1"].astype(str).str.upper().str.contains("MAT|PCR", na=False)
+        )
+        n_lep_conf = int(has_conf.sum())
+        lep_no_conf = lepto_dk[~has_conf].copy()
+        if not lep_no_conf.empty:
+            bad_lep_conf = pd.DataFrame({
+                "Bil": range(1, len(lep_no_conf) + 1),
+                "ID Rekod": lep_no_conf["Record_ID"].astype(str).values,
+                "Nama Kes": [mask_patient_name(n, privacy_on) for n in lep_no_conf["Nama_Pesakit"]],
+                "No. KP": [mask_ic_no(ic, privacy_on) for ic in lep_no_conf["No_KP"]],
+                "Penyakit": lep_no_conf["Penyakit"].astype(str).values,
+                "Tkh Daftar Kes": [fmt_date_short(d) for d in lep_no_conf["Tkh_Daftar_Kes"].fillna(lep_no_conf["Tkh_Input"])],
+                "Ujian Pertama": [f"{u} ({k})" for u, k in zip(lep_no_conf["Ujian_Makmal_1"], lep_no_conf["Keputusan_Makmal_1"])],
+                "Ujian Pengesahan (MAT/PCR)": ["BELUM DIREKOD / TIADA"] * len(lep_no_conf),
+                "Pegawai Penyiasat (IO)": lep_no_conf["Pegawai_Penyiasat"].astype(str).values,
+                "Fasiliti Pemberitahu": lep_no_conf["Fasiliti_Pemberitahu"].astype(str).values,
+                "Lokaliti": lep_no_conf["Lokaliti"].astype(str).values,
+            })
+        else:
+            bad_lep_conf = pd.DataFrame()
+    else:
+        n_lep_conf, bad_lep_conf = 0, pd.DataFrame()
+    rows.append(make_poa_row("ZOO-2", "Leptospirosis Dibuat Ujian Pengesahan (MAT/PCR)", n_lep_conf, len(lepto_dk), 85.0, bad_lep_conf, "Kes daftar probable leptospirosis wajib mempunyai sampel ujian pengesahan MAT atau PCR"))
+
+    # 8. POA VPD 2: Kes Disyaki Measles disiasat / diambil tindakan <= 48 jam (Sasaran >= 85%)
     msl = df_sub[df_sub["Penyakit"] == "MEASLES"].copy()
     if not msl.empty:
-        d_msl = (msl["Tkh_Tindakan_Awal"].fillna(msl["Tkh_Tindakan_Akhir"]) - msl["Tkh_Notifikasi"]).dt.days
-        n_msl = int((d_msl.notna() & (d_msl <= 2)).sum())
+        msl["_t_act_msl"] = msl["Tkh_Tindakan_Awal"].fillna(msl["Tkh_Tindakan_Akhir"])
+        d_msl = (msl["_t_act_msl"].dt.normalize() - msl["Tkh_Notifikasi"].dt.normalize()).dt.days
+        ok_msl = d_msl.notna() & (d_msl <= 2)
+        n_msl = int(ok_msl.sum())
+        bad_msl = build_case_breach_df(msl[~ok_msl], "Tkh_Notifikasi", "_t_act_msl", d_msl.fillna(999), "Tkh Notifikasi", "Tkh Siasatan/Tindakan", "≤ 2 Hari (48 Jam)")
     else:
-        n_msl = 0
-    rows.append(make_poa_row("VPD-2", "Measles Disiasat / Tindakan ≤ 48 Jam", n_msl, len(msl), 85.0))
+        n_msl, bad_msl = 0, pd.DataFrame()
+    rows.append(make_poa_row("VPD-2", "Measles Disiasat / Tindakan ≤ 48 Jam", n_msl, len(msl), 85.0, bad_msl, "Tkh Siasatan / Tindakan − Tkh Notifikasi ≤ 2 hari (48 jam)"))
 
-    # 8. KPI Survelan Wabak: Penghantaran Laporan Akhir Wabak Selesai (Sasaran 100%)
+    # 9. KPI Survelan Wabak: Penghantaran Laporan Akhir Wabak Selesai (Sasaran 100%)
     if df_ob_sub is not None and not df_ob_sub.empty:
-        ob_tamat = df_ob_sub[df_ob_sub["Status_Wabak"] == "TAMAT"]
+        ob_tamat = df_ob_sub[df_ob_sub["Status_Wabak"] == "TAMAT"].copy()
         den_ob = len(ob_tamat)
-        num_ob = int((ob_tamat["Status_Laporan"] == "SELESAI").sum())
-        rows.append(make_poa_row("SURV-1", "Laporan Akhir Wabak Tamat Selesai (SLA)", num_ob, den_ob, 100.0))
+        ok_ob = ob_tamat["Status_Laporan"] == "SELESAI"
+        num_ob = int(ok_ob.sum())
+        ob_bad_raw = ob_tamat[~ok_ob].copy()
+        if not ob_bad_raw.empty:
+            t_lo = pd.to_datetime(ob_bad_raw["Tkh_Onset_Akhir"], errors="coerce").fillna(pd.to_datetime(ob_bad_raw["Tkh_Kejadian"], errors="coerce"))
+            t_du = t_lo.apply(lambda d: (pd.Timestamp(d).normalize() + pd.DateOffset(months=1)).normalize() if pd.notna(d) else pd.NaT)
+            d_over = (ref_eval_dt - t_du).dt.days.fillna(0).astype(int)
+            bad_ob = pd.DataFrame({
+                "Bil": range(1, len(ob_bad_raw) + 1),
+                "No. Rujukan Wabak": ob_bad_raw["No_Rujukan"].astype(str).values,
+                "ME": [f"ME{int(m):02d}" for m in ob_bad_raw["ME_Wabak"]],
+                "Penyakit": ob_bad_raw["Penyakit"].astype(str).values,
+                "Lokaliti / Premis": ob_bad_raw["Lokaliti"].astype(str).values,
+                "Onset Terakhir": [fmt_date_short(d) for d in t_lo],
+                "Due (+1 Bulan)": [fmt_date_short(d) for d in t_du],
+                "Tempoh (Hari)": [max(int(x), 0) for x in d_over],
+                "Status Kelewatan": [f"Lewat {int(x)} hari" if x > 0 else f"Baki {abs(int(x))} hari" for x in d_over],
+                "Pegawai Penyiasat (IO)": ob_bad_raw["Pegawai_Penyiasat"].astype(str).values,
+            })
+        else:
+            bad_ob = pd.DataFrame()
+        rows.append(make_poa_row("SURV-1", "Laporan Akhir Wabak Tamat Selesai (SLA)", num_ob, den_ob, 100.0, bad_ob, "Laporan akhir wabak wajib selesai dihantar dalam tempoh ≤ 1 bulan dari Tarikh Last Onset"))
 
     df_poa = pd.DataFrame(rows)
     n_ach = int(df_poa["Status POA"].isin(["TERCAPAI", "TIADA KES (PATUH)"]).sum()) if not df_poa.empty else 0
+    n_unm = int((df_poa["Status POA"] == "TIDAK TERCAPAI").sum()) if not df_poa.empty else 0
     meta = {
         "sla_72j_pct": pct_72,
         "sla_72j_num": num_72,
@@ -3513,8 +3652,302 @@ def compute_poa_cdc_summary(df_sub, df_ob_sub=None):
         "sla_72j_late": late_72,
         "n_achieved": n_ach,
         "n_total_ind": len(df_poa),
+        "n_unmet": n_unm,
+        "poa_breach_map": breach_map,
     }
     return df_poa, meta
+
+
+def _open_poa_unmet_panel(panel_key, sel_key, default_kod=None):
+    st.session_state[panel_key] = not st.session_state.get(panel_key, False)
+    if st.session_state[panel_key] and default_kod and not st.session_state.get(sel_key):
+        st.session_state[sel_key] = default_kod
+
+
+def _select_poa_indicator_detail(panel_key, sel_key, kod):
+    st.session_state[panel_key] = True
+    st.session_state[sel_key] = kod
+
+
+def render_poa_interactive_table_and_drilldown(df_poa_kpis, poa_meta, period_label="Semasa", key_prefix="tab2"):
+    """Memaparkan Jadual Pencapaian KPI POA CDC 2026 yang boleh diklik berserta antaramuka Senarai POA Tidak Tercapai & Perincian Kes."""
+    if df_poa_kpis is None or df_poa_kpis.empty:
+        st.info("Tiada rekod kes bagi tempoh penilaian POA yang dipilih.")
+        return
+
+    breach_map = poa_meta.get("poa_breach_map", {})
+    panel_key = f"poa_unmet_open_{key_prefix}"
+    sel_key = f"poa_selected_kod_{key_prefix}"
+
+    unmet_kods = [
+        str(r["Kod"]) for _, r in df_poa_kpis.iterrows() if str(r["Status POA"]) == "TIDAK TERCAPAI"
+    ]
+    default_kod = unmet_kods[0] if unmet_kods else str(df_poa_kpis["Kod"].iloc[0])
+
+    if panel_key not in st.session_state:
+        st.session_state[panel_key] = False
+    if sel_key not in st.session_state:
+        st.session_state[sel_key] = default_kod if unmet_kods else None
+
+    st.markdown(
+        """
+        <style>
+        [class*="st-key-poa_jump_trigger_"] {
+            position: absolute !important;
+            left: -9999px !important;
+            top: 0 !important;
+            width: 1px !important;
+            height: 1px !important;
+            overflow: hidden !important;
+            opacity: 0.01 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+        tr.poa-click-row {
+            cursor: pointer;
+            transition: background-color 0.16s ease;
+        }
+        tr.poa-click-row:hover td {
+            background-color: #e0f2fe !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    ths = "".join(f"<th>{html.escape(str(c))}</th>" for c in df_poa_kpis.columns)
+    rows_html = []
+    for _, r in df_poa_kpis.iterrows():
+        kod_str = str(r["Kod"])
+        st_str = str(r["Status POA"])
+        is_unmet = st_str == "TIDAK TERCAPAI"
+        is_selected = st.session_state.get(panel_key, False) and (st.session_state.get(sel_key) == kod_str)
+        row_style = "outline: 2px solid #0284c7; background: #f0f9ff;" if is_selected else ""
+
+        if st_str == "TIDAK TERCAPAI":
+            st_pill = '<span style="background:#fee2e2;color:#991b1b;padding:2px 8px;border-radius:999px;font-weight:800;font-size:0.74rem;display:inline-block;">🔴 TIDAK TERCAPAI 👆</span>'
+        elif st_str == "TERCAPAI":
+            st_pill = '<span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:999px;font-weight:700;font-size:0.74rem;display:inline-block;">✅ TERCAPAI</span>'
+        else:
+            st_pill = '<span style="background:#e0f2fe;color:#075985;padding:2px 8px;border-radius:999px;font-weight:700;font-size:0.74rem;display:inline-block;">ℹ️ TIADA KES</span>'
+
+        ind_lbl = html.escape(str(r["Indikator POA CDC 2026"]))
+        ind_cell = (
+            f'<td style="text-align:left;font-weight:700;color:#991b1b;">{ind_lbl}</td>'
+            if is_unmet
+            else f'<td style="text-align:left;font-weight:600;">{ind_lbl}</td>'
+        )
+
+        rows_html.append(
+            f'<tr class="poa-click-row" data-poa-kod="{html.escape(kod_str)}" data-poa-pfx="{html.escape(key_prefix)}" style="{row_style}" title="Klik baris ini untuk melihat perincian kes {html.escape(kod_str)}">'
+            f'<td style="text-align:center;font-weight:700;">{html.escape(kod_str)}</td>'
+            f"{ind_cell}"
+            f'<td style="text-align:right;font-weight:700;">{float(r["Pencapaian (%)"]):.1f}%</td>'
+            f'<td style="text-align:right;">{float(r["Sasaran (%)"]):.1f}%</td>'
+            f'<td style="text-align:right;">{html.escape(str(r["Bilangan"]))}</td>'
+            f'<td style="text-align:right;font-weight:700;color:{"#dc2626" if is_unmet else "#0f172a"};">{html.escape(str(r["Varians"]))}</td>'
+            f'<td style="text-align:center;">{st_pill}</td>'
+            f"</tr>"
+        )
+
+    poa_tbl_html = (
+        '<div style="font-size:0.77rem;color:#475569;margin-bottom:6px;">💡 <i>Klik mana-mana baris dalam jadual di bawah atau gunakan butang <b>Senarai POA Tidak Tercapai</b> untuk melihat perincian kes yang gagal mencapai sasaran.</i></div>'
+        '<div style="overflow-x:auto;">'
+        f'<table class="ai-data-table"><thead><tr>{ths}</tr></thead><tbody>{"".join(rows_html)}</tbody></table>'
+        "</div>"
+    )
+
+    n_ach = poa_meta.get("n_achieved", 0)
+    n_tot = poa_meta.get("n_total_ind", len(df_poa_kpis))
+    n_unm = len(unmet_kods)
+
+    st.markdown(
+        build_ai_hover_card_html(
+            f"ai_poa_tbl_card_{key_prefix}",
+            f"📋 Jadual Pencapaian Indikator POA CDC 2026 ({period_label})",
+            poa_tbl_html,
+            "📋 Audit Indikator POA CDC 2026 (Boleh Klik)",
+            "Memaparkan pencapaian rasmi setiap indikator POA CDC 2026 berserta varians kes. Klik pada mana-mana baris atau butang di bawah untuk melihat senarai nama kes yang tidak mencapai sasaran.",
+            "Pencapaian (%) = (Numerator ÷ Denominator) × 100  |  Varians = Numerator − ⌈Sasaran% × Denominator⌉",
+            f"<b>{n_ach} daripada {n_tot}</b> indikator mencapai sasaran; <b>{n_unm} indikator TIDAK TERCAPAI</b>.",
+        ),
+        unsafe_allow_html=True,
+    )
+
+    for idx_k, r_k in df_poa_kpis.iterrows():
+        k_val = str(r_k["Kod"])
+        st.button(
+            f"POA_JUMP_{key_prefix}_{k_val}",
+            key=f"poa_jump_trigger_{key_prefix}_{idx_k}_{k_val}",
+            on_click=_select_poa_indicator_detail,
+            args=(panel_key, sel_key, k_val),
+        )
+
+    components.html(
+        f"""
+        <script>
+        (function() {{
+            const doc = window.parent.document;
+            const pfx = {json.dumps(key_prefix)};
+            function bindPoaRows() {{
+                doc.querySelectorAll('button').forEach(b => {{
+                    const t = (b.textContent || '').trim();
+                    if (t.startsWith('POA_JUMP_')) {{
+                        const c = b.closest('[data-testid="stElementContainer"], .element-container') || b.parentElement;
+                        if (c) c.style.cssText = 'position:absolute;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0.01;margin:0;padding:0;';
+                    }}
+                }});
+                doc.querySelectorAll('tr.poa-click-row[data-poa-pfx="' + pfx + '"]').forEach(row => {{
+                    if (row.dataset.poaBound === '1') return;
+                    row.dataset.poaBound = '1';
+                    row.addEventListener('click', function() {{
+                        const kod = this.getAttribute('data-poa-kod');
+                        const target = 'POA_JUMP_' + pfx + '_' + kod;
+                        for (const b of doc.querySelectorAll('button')) {{
+                            if ((b.textContent || '').trim() === target) {{
+                                b.click();
+                                break;
+                            }}
+                        }}
+                    }});
+                }});
+            }}
+            bindPoaRows();
+            const tm = setInterval(bindPoaRows, 250);
+            setTimeout(() => clearInterval(tm), 5000);
+        }})();
+        </script>
+        """,
+        height=0,
+    )
+
+    is_open = st.session_state.get(panel_key, False)
+    if n_unm > 0:
+        btn_lbl = (
+            f"🔼 Tutup Senarai POA Tidak Tercapai ({n_unm} Indikator)"
+            if is_open
+            else f"🚨 Klik untuk Senarai POA Tidak Tercapai ({n_unm} Indikator Gagal Capai Sasaran)"
+        )
+    else:
+        btn_lbl = (
+            "🔼 Tutup Semakan Perincian Kes POA"
+            if is_open
+            else "✅ Semua POA Tercapai — Klik untuk Semak Rekod Kes Lewat Individu"
+        )
+
+    st.button(
+        btn_lbl,
+        key=f"btn_toggle_unmet_poa_{key_prefix}",
+        type="primary" if (n_unm > 0 and not is_open) else "secondary",
+        on_click=_open_poa_unmet_panel,
+        args=(panel_key, sel_key, default_kod),
+        use_container_width=True,
+    )
+
+    if st.session_state.get(panel_key, False):
+        st.markdown(
+            '<div style="background:rgba(254,242,242,0.88);border:1.5px solid rgba(239,68,68,0.45);border-left:5px solid #dc2626;border-radius:14px;padding:12px 15px;margin:8px 0 10px 0;">'
+            '<div style="font-weight:800;font-size:0.9rem;color:#991b1b;margin-bottom:4px;">🔎 Senarai Indikator POA Tidak Tercapai — Pilih Indikator untuk Lihat Perincian Lanjut</div>'
+            '<div style="font-size:0.8rem;color:#475569;">Klik pada mana-mana butang indikator di bawah (contoh: <b>Leptospirosis</b>) untuk memaparkan jadual penuh kes/rekod yang gagal mematuhi sasaran SLA POA.</div>'
+            "</div>",
+            unsafe_allow_html=True,
+        )
+
+        show_all_with_breach = st.checkbox(
+            "Papar juga indikator berstatus TERCAPAI yang mempunyai kes lewat individu",
+            value=(n_unm == 0),
+            key=f"chk_all_poa_breach_{key_prefix}",
+        )
+
+        if show_all_with_breach:
+            cand_kods = [
+                str(r["Kod"])
+                for _, r in df_poa_kpis.iterrows()
+                if (str(r["Status POA"]) == "TIDAK TERCAPAI") or (breach_map.get(str(r["Kod"]), {}).get("n_breach", 0) > 0)
+            ]
+        else:
+            cand_kods = list(unmet_kods)
+
+        if cand_kods:
+            if st.session_state.get(sel_key) not in cand_kods:
+                st.session_state[sel_key] = cand_kods[0]
+
+            b_cols = st.columns(min(len(cand_kods), 2))
+            for i_c, k_c in enumerate(cand_kods):
+                info_c = breach_map.get(k_c, {})
+                is_active_btn = st.session_state.get(sel_key) == k_c
+                icon_c = "🔴" if info_c.get("status") == "TIDAK TERCAPAI" else "🟠"
+                lbl_btn = (
+                    f"{icon_c} {k_c}: {info_c.get('label', k_c)} "
+                    f"({info_c.get('pct', 0):.1f}% vs {info_c.get('target_pct', 0):.0f}% • {info_c.get('n_breach', 0)} Rekod)"
+                )
+                with b_cols[i_c % len(b_cols)]:
+                    st.button(
+                        lbl_btn,
+                        key=f"btn_pick_poa_{key_prefix}_{k_c}",
+                        type="primary" if is_active_btn else "secondary",
+                        on_click=_select_poa_indicator_detail,
+                        args=(panel_key, sel_key, k_c),
+                        use_container_width=True,
+                    )
+
+            chosen_kod = st.session_state.get(sel_key)
+            chosen_info = breach_map.get(chosen_kod, {})
+            if chosen_info:
+                df_b = chosen_info.get("df_breach", pd.DataFrame())
+                st_tag = chosen_info.get("status", "-")
+                gap_v = chosen_info.get("gap", 0)
+                need_txt = (
+                    f"Kekurangan <b>{abs(gap_v)} kes patuh</b> untuk mencapai sasaran minimum <b>{chosen_info.get('req', 0)}/{chosen_info.get('den', 0)} kes ({chosen_info.get('target_pct', 0):.1f}%)</b>."
+                    if gap_v < 0
+                    else f"Indikator mencapai sasaran keseluruhan ({chosen_info.get('pct', 0):.1f}%), namun terdapat <b>{len(df_b)} rekod lewat individu</b> untuk semakan kualiti."
+                )
+
+                st.markdown(
+                    f'<div class="ep-active-banner" style="border-left-color:{"#dc2626" if st_tag == "TIDAK TERCAPAI" else "#f59e0b"};margin-top:8px;">'
+                    f'<div><b>📌 Perincian Indikator [{html.escape(str(chosen_kod))}]:</b> '
+                    f'<span style="color:#0369a1;font-weight:800;">{html.escape(str(chosen_info.get("label", "")))}</span><br>'
+                    f'<span style="font-size:0.81rem;color:#334155;"><b>Kriteria SLA:</b> {html.escape(str(chosen_info.get("rule_desc", "-")))} • {need_txt}</span></div>'
+                    f'<div style="font-weight:800;color:{"#991b1b" if st_tag == "TIDAK TERCAPAI" else "#92400e"};">'
+                    f'Pencapaian: {chosen_info.get("pct", 0):.1f}% ({chosen_info.get("num", 0)}/{chosen_info.get("den", 0)})</div>'
+                    f"</div>",
+                    unsafe_allow_html=True,
+                )
+
+                if df_b is not None and not df_b.empty:
+                    red_col_name = "Tempoh (Hari)" if "Tempoh (Hari)" in df_b.columns else None
+                    ths_b = "".join(f"<th>{html.escape(str(c))}</th>" for c in df_b.columns)
+                    r_b_html = []
+                    for _, rb in df_b.iterrows():
+                        tds_b = []
+                        for col_b in df_b.columns:
+                            v_b = rb[col_b]
+                            v_b_str = "-" if pd.isna(v_b) else str(v_b)
+                            if col_b == red_col_name and isinstance(v_b, (int, float, np.integer, np.floating)):
+                                tds_b.append(f'<td style="text-align:center;"><span class="sla-pill-red">{int(v_b)} hari</span></td>')
+                            else:
+                                al_b = "right" if isinstance(v_b, (int, float, np.integer, np.floating)) else "left"
+                                tds_b.append(f'<td style="text-align:{al_b};">{html.escape(v_b_str)}</td>')
+                        r_b_html.append(f"<tr>{''.join(tds_b)}</tr>")
+
+                    breach_tbl_html = (
+                        '<div style="overflow-x:auto;background:rgba(255,255,255,0.96);border-radius:12px;padding:8px;border:1px solid #fecaca;margin-bottom:8px;">'
+                        f'<table class="ai-data-table"><thead><tr>{ths_b}</tr></thead><tbody>{"".join(r_b_html)}</tbody></table>'
+                        "</div>"
+                    )
+                    st.markdown(breach_tbl_html, unsafe_allow_html=True)
+                    st.download_button(
+                        label=f"📥 Muat Turun Perincian Kes Gagal POA [{chosen_kod}] (.CSV)",
+                        data=df_to_excel_safe_csv_bytes(df_b),
+                        file_name=f"Perincian_POA_Tidak_Tercapai_{chosen_kod}.csv",
+                        mime="text/csv",
+                        key=f"dl_poa_breach_{key_prefix}_{chosen_kod}",
+                        use_container_width=True,
+                    )
+                else:
+                    st.success(f"Tiada kes yang gagal mematuhi kriteria bagi indikator {chosen_kod} dalam tempoh ini.")
+        else:
+            st.success("🎉 Semua indikator POA CDC 2026 mencapai 100% tanpa sebarang kes lewat dalam tempoh ini!")
 
 
 def compute_late_notification_and_sla_audits(df_period, df_all_history, privacy_on=True, target_yr=None):
@@ -3764,7 +4197,9 @@ def compute_ai_surveillance_analytics(
     if me_bounds and not df_ob_base.empty:
         df_ob_base = df_ob_base[df_ob_base["ME_Wabak"].between(me_bounds[0], me_bounds[1])]
 
-    df_poa_kpis, poa_meta = compute_poa_cdc_summary(df_poa_base, df_ob_base)
+    df_poa_kpis, poa_meta = compute_poa_cdc_summary(
+        df_poa_base, df_ob_base, privacy_on=privacy_on, eval_date=anchor_date
+    )
     df_off_sum, df_off_det, df_sla_int, off_meta = compute_late_notification_and_sla_audits(
         df_poa_base, df_c, privacy_on=privacy_on, target_yr=target_yr
     )
@@ -3993,26 +4428,9 @@ def render_ai_qa_visuals_and_response(question, analytics, anchor_date, embedded
                 )
     elif is_poa:
         with c_qa1:
-            poa_b = {
-                "Status POA": {
-                    "TERCAPAI": ("#dcfce7", "#166534"),
-                    "TIADA KES (PATUH)": ("#e0f2fe", "#075985"),
-                    "TIDAK TERCAPAI": ("#fee2e2", "#991b1b"),
-                }
-            }
-            st.markdown(
-                build_ai_hover_card_html(
-                    "qa_poa_tbl",
-                    "📋 Jadual Pencapaian KPI POA CDC 2026",
-                    df_to_styled_html_table(df_poa_kpis, badge_cols=poa_b),
-                    "📋 Pematuhan Pelan Tindakan CDC 2026",
-                    "Mengukur kepantasan tindakan KRM/Tifoid ≤24j, HFMD ≤72j, Measles ≤48j, Leptospirosis ≤7h & Laporan Akhir Wabak.",
-                    "Pencapaian (%) = (Kes Patuh SLA ÷ Jumlah Kes Layak) × 100",
-                    f"Tindakan Global ≤72 Jam: <b>{poa_meta['sla_72j_pct']}%</b> ({poa_meta['sla_72j_num']:,}/{poa_meta['sla_72j_den']:,}; >72j: <b>{poa_meta['sla_72j_late']}</b>)",
-                    f"<b>📌 Kesimpulan:</b> Sebanyak <b>{poa_meta['n_achieved']}/{poa_meta['n_total_ind']} indikator POA</b> mencapai sasaran.",
-                ),
-                unsafe_allow_html=True,
-            )
+                    render_poa_interactive_table_and_drilldown(
+                        df_poa_kpis, poa_meta, "Tempoh Dipilih", key_prefix="qa_tab3"
+                    )
         with c_qa2:
             if not df_poa_kpis.empty:
                 fig_qp = go.Figure()
@@ -5437,25 +5855,9 @@ if uploaded_files or base_enotis or base_local:
                         fig_poa.update_layout(height=330, margin=dict(t=16, b=10, l=10, r=10), paper_bgcolor="rgba(255,255,255,0.75)", plot_bgcolor="rgba(255,255,255,0.55)", legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0))
                         st.plotly_chart(fig_poa, use_container_width=True, key="ai_poa_cdc_bar")
 
-                        poa_badges = {
-                            "Status POA": {
-                                "TERCAPAI": ("#dcfce7", "#166534"),
-                                "TIADA KES (PATUH)": ("#e0f2fe", "#075985"),
-                                "TIDAK TERCAPAI": ("#fee2e2", "#991b1b"),
-                            }
-                        }
-                        st.markdown(
-                            build_ai_hover_card_html(
-                                "ai_poa_tbl_card",
-                                f"📋 Jadual Pencapaian Indikator POA CDC 2026 ({sel_poa_lbl})",
-                                df_to_styled_html_table(df_poa_k, badge_cols=poa_badges),
-                                "📋 Audit Indikator POA CDC 2026",
-                                "Memaparkan bilangan pengangka/penyebut tepat serta varians kes terhadap sasaran.",
-                                "Pencapaian (%) = (Numerator ÷ Denominator) × 100",
-                                f"<b>{poa_m['n_achieved']} daripada {poa_m['n_total_ind']}</b> indikator mencapai sasaran.",
-                            ),
-                            unsafe_allow_html=True,
-                        )
+                            render_poa_interactive_table_and_drilldown(
+                                df_poa_k, poa_m, sel_poa_lbl, key_prefix="main_tab2"
+                            )
 
                 with cp2:
                     df_su_c = ai_analytics["df_subunit_corr"]
