@@ -1489,6 +1489,44 @@ def parse_mixed_date_series(ser):
             parsed_vals.append(pd.NaT)
 
     return pd.Series(parsed_vals, index=ser.index, dtype="datetime64[ns]")
+def harmonize_date_with_me(dt_ser, me_ser):
+    """Membetulkan sel tarikh Excel tempatan yang tersimpan terbalik (MM/DD) berdasarkan rujukan Minggu Epid (ME)."""
+    if dt_ser is None or len(dt_ser) == 0:
+        return dt_ser
+    out = []
+    for dt_val, me_val in zip(dt_ser, me_ser):
+        if pd.isna(dt_val) or pd.isna(me_val):
+            out.append(dt_val)
+            continue
+        ts = pd.Timestamp(dt_val)
+        if ts.day <= 12 and ts.month <= 12 and ts.day != ts.month:
+            try:
+                me_int = int(float(me_val))
+                if 1 <= me_int <= 53:
+                    approx_me_dt = pd.Timestamp(year=ts.year, month=1, day=4) + pd.Timedelta(days=(me_int - 1) * 7)
+                    swapped_ts = pd.Timestamp(year=ts.year, month=ts.day, day=ts.month)
+                    err_orig = abs((ts - approx_me_dt).days)
+                    err_swap = abs((swapped_ts - approx_me_dt).days)
+                    if err_swap < err_orig and err_orig >= 20 and err_swap <= 21:
+                        out.append(swapped_ts)
+                        continue
+            except Exception:
+                pass
+        out.append(ts)
+    return pd.Series(out, index=dt_ser.index, dtype="datetime64[ns]")
+
+
+def df_to_excel_safe_csv_bytes(df_in):
+    """Mengunci format tarikh DD/MM/YYYY dalam eksport CSV supaya Microsoft Excel tidak menukar kepada MM/DD/YYYY."""
+    if df_in is None or df_in.empty:
+        return "".encode("utf-8-sig")
+    df_exp = df_in.copy()
+    for col in df_exp.columns:
+        if any(k in str(col).upper() for k in ["TKH", "TARIKH", "INPUT", "TINDAKAN", "DIAGNOSIS", "NOTIFIKASI", "ONSET"]):
+            df_exp[col] = df_exp[col].apply(
+                lambda v: f'="{v}"' if isinstance(v, str) and re.match(r"^\d{2}/\d{2}/\d{4}$", v.strip()) else v
+            )
+    return df_exp.to_csv(index=False).encode("utf-8-sig")    
 
 
 def extract_premise_or_locality(lok_val, addr_val, work_val=""):
@@ -1679,7 +1717,10 @@ def parse_local_cdc_workbook(raw_bytes, source_name="Local_CDC"):
         io_col = next((c for c in df_s.columns if "PEGAWAI PENYIASAT" in c), None)
         sumber_col = next((c for c in df_s.columns if "SUMBER NOTIFIKASI" in c), None)
         kat_col = next((c for c in df_s.columns if c in {"KATEGORI KES", "KLASIFIKASI KES"}), None)
-        fac_col = next((c for c in df_s.columns if "MAKLUMAT KEMUDAHAN KESIHATAN" in c or "MAKLUMAT PEMBERITAHU" in c), None)
+        fac_col = (
+            next((c for c in df_s.columns if "MAKLUMAT KEMUDAHAN KESIHATAN" in c), None)
+            or next((c for c in df_s.columns if "MAKLUMAT PEMBERITAHU" in c), None)
+        )
         jfac_col = next((c for c in df_s.columns if "JENIS KEMUDAHAN KESIHATAN" in c), None)
         t_in_col = next((c for c in df_s.columns if "TARIKH INPUT" in c), None)
         t_rec_col = next((c for c in df_s.columns if "TARIKH TERIMA" in c), None)
@@ -1691,18 +1732,21 @@ def parse_local_cdc_workbook(raw_bytes, source_name="Local_CDC"):
         k_mak_col = next((c for c in df_s.columns if c == "KEPUTUSAN"), None)
 
         mapped = [normalize_disease_and_subunit(d, "", default_su) for d in df_s[diag_col]]
-        tkh_in = parse_mixed_date_series(df_s[t_in_col]) if t_in_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
-        tkh_rc = parse_mixed_date_series(df_s[t_rec_col]) if t_rec_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
-        tkh_in = tkh_in.fillna(tkh_rc)
-        tkh_dg = parse_mixed_date_series(df_s[t_diag_col]) if t_diag_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
-        tkh_ac = parse_mixed_date_series(df_s[t_act_col]) if t_act_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
-        tkh_on = parse_mixed_date_series(df_s[t_ons_col]) if t_ons_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
-        tkh_rs = parse_mixed_date_series(df_s[t_res_col]) if t_res_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
-
         me_raw = df_s["ME"].astype(str).str.extract(r"(\d+)")[0] if "ME" in df_s.columns else pd.Series([np.nan] * n_r, index=df_s.index)
-        me_num = pd.to_numeric(me_raw, errors="coerce").fillna(tkh_in.dt.isocalendar().week.astype(float))
+        me_hint = pd.to_numeric(me_raw, errors="coerce")
         me_daf_raw = df_s["ME DAFTAR KES"].astype(str).str.extract(r"(\d+)")[0] if "ME DAFTAR KES" in df_s.columns else pd.Series([np.nan] * n_r, index=df_s.index)
-        me_daf_num = pd.to_numeric(me_daf_raw, errors="coerce").fillna(me_num)
+        me_daf_hint = pd.to_numeric(me_daf_raw, errors="coerce").fillna(me_hint)
+
+        tkh_in_raw = parse_mixed_date_series(df_s[t_in_col]) if t_in_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
+        tkh_rc_raw = parse_mixed_date_series(df_s[t_rec_col]) if t_rec_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
+        tkh_in = harmonize_date_with_me(tkh_in_raw.fillna(tkh_rc_raw), me_hint)
+        tkh_dg = harmonize_date_with_me(parse_mixed_date_series(df_s[t_diag_col]), me_hint) if t_diag_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
+        tkh_ac = harmonize_date_with_me(parse_mixed_date_series(df_s[t_act_col]), me_daf_hint) if t_act_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
+        tkh_on = harmonize_date_with_me(parse_mixed_date_series(df_s[t_ons_col]), me_hint) if t_ons_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
+        tkh_rs = harmonize_date_with_me(parse_mixed_date_series(df_s[t_res_col]), me_daf_hint) if t_res_col else pd.Series([pd.NaT] * n_r, index=df_s.index)
+
+        me_num = me_hint.fillna(tkh_in.dt.isocalendar().week.astype(float))
+        me_daf_num = me_daf_hint.fillna(me_num)
         yr_num = tkh_in.fillna(tkh_ac).fillna(tkh_on).dt.year.fillna(2026)
 
         st_vals = [normalize_case_status(v) for v in (df_s[st_col] if st_col else ["DAFTAR KES"] * n_r)]
@@ -1920,7 +1964,7 @@ def parse_local_cdc_workbook(raw_bytes, source_name="Local_CDC"):
 
 
 @st.cache_data(show_spinner="Memproses fail data survelan...")
-def read_any_surveillance_bytes(raw_bytes, file_name):
+def read_any_surveillance_bytes(raw_bytes, file_name, _cache_v="v5_dmy_2026"):
     fname_low = file_name.lower()
 
     def try_csv(b_data):
@@ -2254,7 +2298,9 @@ def build_unified_surveillance_dataset(enotis_dfs, local_bundles, fallback_today
         is_dk = df_cases["Status_Kes"] == "DAFTAR KES"
         is_dn = df_cases["Status_Kes"] == "DAFTAR NOTIFIKASI"
 
-        end_dk = df_cases["Tkh_Daftar_Kes"].fillna(df_cases["Tkh_Tindakan_Akhir"]).fillna(anchor_date)
+        raw_dk_dt = df_cases["Tkh_Daftar_Kes"].fillna(df_cases["Tkh_Tindakan_Akhir"])
+        has_dk_dt = raw_dk_dt.notna() & start_ref.notna()
+        end_dk = raw_dk_dt.fillna(start_ref)
         end_dn = df_cases["Tkh_Daftar_Notif"].fillna(df_cases["Tkh_Tindakan_Awal"]).fillna(start_ref)
         end_other = df_cases["Tkh_Tindakan_Akhir"].fillna(anchor_date)
 
@@ -2263,8 +2309,8 @@ def build_unified_surveillance_dataset(enotis_dfs, local_bundles, fallback_today
         df_cases["Hari_Tindakan"] = hari_tindakan.fillna(0).astype(int)
 
         sla_hari = np.ceil(df_cases["SLA_Jam"] / 24.0).astype(int)
-        df_cases["Lewat_72Jam"] = is_dk & (df_cases["Hari_Tindakan"] > 3)
-        df_cases["Lewat_SLA_POA"] = is_dk & (df_cases["Hari_Tindakan"] > sla_hari)
+        df_cases["Lewat_72Jam"] = is_dk & has_dk_dt & (df_cases["Hari_Tindakan"] > 3)
+        df_cases["Lewat_SLA_POA"] = is_dk & has_dk_dt & (df_cases["Hari_Tindakan"] > sla_hari)
 
     df_cases = enrich_missing_gps_coordinates(df_cases)
     return df_cases, df_outbreaks, df_closures, df_enforcement, anchor_date
@@ -3147,7 +3193,7 @@ def compute_poa_cdc_summary(df_sub, df_ob_sub=None):
     return df_poa, meta
 
 
-def compute_late_notification_and_sla_audits(df_period, df_all_history, privacy_on=True):
+def compute_late_notification_and_sla_audits(df_period, df_all_history, privacy_on=True, target_yr=None):
     empty_meta = {
         "total_late": 0,
         "total_facilities": 0,
@@ -3160,33 +3206,54 @@ def compute_late_notification_and_sla_audits(df_period, df_all_history, privacy_
     if df_period is None or df_period.empty:
         return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), empty_meta
 
-    # 1. Audit Fasiliti Lewat Notifikasi (>24 Jam bagi Penyakit Wajib 24j mengikut Seksyen 10(2) Akta 342)
+    if target_yr is None:
+        target_yr = (
+            int(df_period["Epid_Tahun"].dropna().max())
+            if df_period["Epid_Tahun"].notna().any()
+            else int(pd.Timestamp.today().year)
+        )
+
+    invalid_fac_names = {
+        "TIDAK DINYATAKAN", "DALAM SEMAKAN", "-", "NAN", "NONE", "",
+        "PESAKIT LUAR", "WAD", "JABATAN KECEMASAN", "LAIN-LAIN",
+    }
+
+    # 1. Semakan Sejarah (termasuk tahun-tahun sebelumnya bagi status BERULANG SEJARAH)
     hist_map = {}
     if df_all_history is not None and not df_all_history.empty:
         h_24 = df_all_history[
             df_all_history["Penyakit"].isin(STATUTORY_24H_DISEASES)
+            & (df_all_history["Status_Kes"] != "PINDAH")
             & df_all_history["Tkh_Notifikasi"].notna()
             & df_all_history["Tkh_Diagnosis"].notna()
+            & (df_all_history["Tkh_Diagnosis"].dt.year == df_all_history["Tkh_Notifikasi"].dt.year)
         ].copy()
         if not h_24.empty:
             h_delay = (h_24["Tkh_Notifikasi"].dt.normalize() - h_24["Tkh_Diagnosis"].dt.normalize()).dt.days
-            h_late = h_24[h_delay > 1]
+            h_late = h_24[
+                (h_delay > 1)
+                & (~h_24["Fasiliti_Pemberitahu"].astype(str).str.strip().str.upper().isin(invalid_fac_names))
+            ]
             if not h_late.empty:
                 hist_map = h_late["Fasiliti_Pemberitahu"].value_counts().to_dict()
 
+    # 2. Audit Fasiliti Tahun Semasa: WAJIB Tkh_Diagnosis & Tkh_Notifikasi dalam tahun semasa (2026)
     p_24 = df_period[
         df_period["Penyakit"].isin(STATUTORY_24H_DISEASES)
+        & (df_period["Status_Kes"] != "PINDAH")
         & df_period["Tkh_Notifikasi"].notna()
         & df_period["Tkh_Diagnosis"].notna()
+        & (df_period["Tkh_Diagnosis"].dt.year == int(target_yr))
+        & (df_period["Tkh_Notifikasi"].dt.year == int(target_yr))
     ].copy()
+    p_24["_fac_clean"] = p_24["Fasiliti_Pemberitahu"].astype(str).str.strip()
+    p_24 = p_24[~p_24["_fac_clean"].str.upper().isin(invalid_fac_names)].copy()
     p_24["_delay_days"] = (p_24["Tkh_Notifikasi"].dt.normalize() - p_24["Tkh_Diagnosis"].dt.normalize()).dt.days
     df_late = p_24[p_24["_delay_days"] > 1].copy()
 
     off_rows = []
     if not df_late.empty:
-        for (fac, sek), grp in df_late.groupby(["Fasiliti_Pemberitahu", "Sektor_Fasiliti"]):
-            if str(fac).upper() in {"TIDAK DINYATAKAN", "DALAM SEMAKAN", "-"}:
-                continue
+        for (fac, sek), grp in df_late.groupby(["_fac_clean", "Sektor_Fasiliti"]):
             cnt_p = int(len(grp))
             cnt_h = max(int(hist_map.get(fac, cnt_p)), cnt_p)
             max_d = int(grp["_delay_days"].max())
@@ -3235,7 +3302,7 @@ def compute_late_notification_and_sla_audits(df_period, df_all_history, privacy_
             "ID Rekod": det_s["Record_ID"].values,
             "Nama Kes": [mask_patient_name(n, privacy_on) for n in det_s["Nama_Pesakit"]],
             "Penyakit": det_s["Penyakit"].values,
-            "Fasiliti Pemberitahu": det_s["Fasiliti_Pemberitahu"].values,
+            "Fasiliti Pemberitahu": det_s["_fac_clean"].values,
             "Sektor": det_s["Sektor_Fasiliti"].values,
             "Tkh Diagnosis": [fmt_date_short(d) for d in det_s["Tkh_Diagnosis"]],
             "Tkh Notifikasi": [fmt_date_short(d) for d in det_s["Tkh_Notifikasi"]],
@@ -3245,10 +3312,19 @@ def compute_late_notification_and_sla_audits(df_period, df_all_history, privacy_
     else:
         df_off_det = pd.DataFrame()
 
-    # 2. Audit Dalaman T-DPB: Kes Hari Tindakan > 72 Jam (> 3 Hari)
-    df_gt72 = df_period[df_period["Lewat_72Jam"]].sort_values(
-        by=["Hari_Tindakan", "Tkh_Input"], ascending=[False, False]
-    )
+    # 3. Audit Dalaman Daftar Kes >72 Jam (Hanya DAFTAR KES tahun semasa yang mempunyai tarikh daftar/tindakan sah)
+    t_end_dk = df_period["Tkh_Daftar_Kes"].fillna(df_period["Tkh_Tindakan_Akhir"])
+    df_gt72 = df_period[
+        (df_period["Status_Kes"] == "DAFTAR KES")
+        & df_period["Lewat_72Jam"]
+        & df_period["Tkh_Input"].notna()
+        & t_end_dk.notna()
+        & (df_period["Tkh_Input"].dt.year == int(target_yr))
+        & (t_end_dk.dt.year == int(target_yr))
+    ].copy()
+    df_gt72["_t_end_dk"] = t_end_dk.loc[df_gt72.index]
+    df_gt72 = df_gt72.sort_values(by=["Hari_Tindakan", "Tkh_Input"], ascending=[False, False])
+
     if not df_gt72.empty:
         df_sla_int = pd.DataFrame({
             "Bil": range(1, len(df_gt72) + 1),
@@ -3257,7 +3333,7 @@ def compute_late_notification_and_sla_audits(df_period, df_all_history, privacy_
             "Nama Kes": [mask_patient_name(n, privacy_on) for n in df_gt72["Nama_Pesakit"]],
             "Status Semasa": df_gt72["Status_Kes"].values,
             "Tkh Input": [fmt_date_short(d) for d in df_gt72["Tkh_Input"]],
-            "Tkh Tindakan": [fmt_date_short(d) for d in df_gt72["Tkh_Tindakan_Akhir"]],
+            "Tkh Tindakan": [fmt_date_short(d) for d in df_gt72["_t_end_dk"]],
             "Hari Tindakan": df_gt72["Hari_Tindakan"].astype(int).values,
             "Pegawai Penyiasat (IO)": df_gt72["Pegawai_Penyiasat"].values,
             "Lokaliti": df_gt72["Lokaliti"].values,
@@ -3366,7 +3442,7 @@ def compute_ai_surveillance_analytics(
 
     df_poa_kpis, poa_meta = compute_poa_cdc_summary(df_poa_base, df_ob_base)
     df_off_sum, df_off_det, df_sla_int, off_meta = compute_late_notification_and_sla_audits(
-        df_poa_base, df_c, privacy_on=privacy_on
+        df_poa_base, df_c, privacy_on=privacy_on, target_yr=target_yr
     )
 
     # Perbandingan Sub-Unit & Korelasi Pearson Wabak
@@ -5128,7 +5204,7 @@ if uploaded_files or base_enotis or base_local:
                     if not df_off_d.empty:
                         st.download_button(
                             "📥 Muat Turun Log Fasiliti Lewat Notifikasi (.CSV untuk Surat Teguran / Akta 342)",
-                            data=df_off_d.to_csv(index=False).encode("utf-8-sig"),
+                            data=df_to_excel_safe_csv_bytes(df_off_d),
                             file_name=f"Audit_Fasiliti_Lewat_Akta342_{curr_yr}.csv",
                             mime="text/csv",
                             use_container_width=True,
@@ -5150,7 +5226,7 @@ if uploaded_files or base_enotis or base_local:
                     if not df_sla_i.empty:
                         st.download_button(
                             "📥 Muat Turun Senarai Kes Tindakan >72 Jam (.CSV Semakan PPKP)",
-                            data=df_sla_i.to_csv(index=False).encode("utf-8-sig"),
+                            data=df_to_excel_safe_csv_bytes(df_sla_i),
                             file_name=f"Audit_Tindakan_Melebihi_72Jam_{curr_yr}.csv",
                             mime="text/csv",
                             use_container_width=True,
