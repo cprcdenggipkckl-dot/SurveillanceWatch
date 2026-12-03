@@ -4428,9 +4428,9 @@ def render_ai_qa_visuals_and_response(question, analytics, anchor_date, embedded
                 )
     elif is_poa:
         with c_qa1:
-                    render_poa_interactive_table_and_drilldown(
-                        df_poa_kpis, poa_meta, "Tempoh Dipilih", key_prefix="qa_tab3"
-                    )
+            render_poa_interactive_table_and_drilldown(
+                df_poa_kpis, poa_meta, "Tempoh Dipilih", key_prefix="qa_tab3"
+            )
         with c_qa2:
             if not df_poa_kpis.empty:
                 fig_qp = go.Figure()
