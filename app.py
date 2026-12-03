@@ -4514,7 +4514,7 @@ def render_ai_qa_visuals_and_response(question, analytics, anchor_date, embedded
                 fig_rk.update_layout(height=320, margin=dict(t=14, b=10, l=10, r=10), yaxis_title="", paper_bgcolor="rgba(255,255,255,0.75)", plot_bgcolor="rgba(255,255,255,0.55)")
                 st.plotly_chart(fig_rk, use_container_width=True, key="qa_rk_bar_tdpb")
 
-  if embedded_api_key:
+    if embedded_api_key:
         poa_meta_clean = {k: v for k, v in poa_meta.items() if k != "poa_breach_map"}
         poa_meta_clean["ringkasan_kes_gagal_poa"] = [
             {
