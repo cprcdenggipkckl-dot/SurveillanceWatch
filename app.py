@@ -1556,7 +1556,15 @@ def standardize_enotis_df(df_raw, source_tag="ENOTIS"):
     yr_final = yr_in.fillna(yr_daf).fillna(ref_dt.dt.year)
     me_final = me_in.fillna(me_daf).fillna(ref_dt.dt.isocalendar().week.astype(float))
 
-    addr_col = df["Alamat semasa/kejadian"] if "Alamat semasa/kejadian" in df.columns else pd.Series([""] * n_rows)
+    addr_raw = df["Alamat semasa/kejadian"].fillna("").astype(str).str.strip() if "Alamat semasa/kejadian" in df.columns else pd.Series([""] * n_rows)
+    if "Poskod" in df.columns:
+        pos_str = df["Poskod"].fillna("").astype(str).str.replace(r"\.0$", "", regex=True).str.strip()
+        addr_col = pd.Series(
+            [f"{a} {p}".strip() if (p and p not in a) else a for a, p in zip(addr_raw, pos_str)],
+            index=df.index,
+        )
+    else:
+        addr_col = addr_raw
     lok_col = df["Lokaliti"] if "Lokaliti" in df.columns else pd.Series([""] * n_rows)
     work_col = df["Alamat Pekerjaan/Institusi/dll"] if "Alamat Pekerjaan/Institusi/dll" in df.columns else pd.Series([""] * n_rows)
     lok_clean = [extract_premise_or_locality(l, a, w) for l, a, w in zip(lok_col, addr_col, work_col)]
@@ -1979,6 +1987,198 @@ def load_repo_baseline_files():
     return enotis_list, local_bundles, loaded_names
 
 
+PKC_LANDMARK_GAZETTEER = {
+    "BANDAR SRI PERMAISURI": (3.1008, 101.7118),
+    "SRI PERMAISURI": (3.1008, 101.7118),
+    "CEMARA": (3.1017, 101.7094),
+    "CENDANA": (3.0976, 101.7130),
+    "SRI PENARA": (3.0978, 101.7093),
+    "BAYU TASIK": (3.1032, 101.7112),
+    "QUEENSVILLE": (3.1022, 101.7120),
+    "SUASANA LUMAYAN": (3.0963, 101.7178),
+    "DWITASIK": (3.0998, 101.7126),
+    "KOMUNE LIVING": (3.0958, 101.7186),
+    "M VERTICA": (3.1191, 101.7275),
+    "M-VERTICA": (3.1191, 101.7275),
+    "SUNWAY VELOCITY": (3.1281, 101.7247),
+    "V RESIDENCE": (3.1285, 101.7248),
+    "WARISAN CITYVIEW": (3.1268, 101.7214),
+    "TAMAN MALURI": (3.1292, 101.7305),
+    "MALURI": (3.1292, 101.7305),
+    "TAMAN MIHARJA": (3.1223, 101.7205),
+    "MIHARJA": (3.1223, 101.7205),
+    "TAMAN SHAMELIN": (3.1228, 101.7371),
+    "SHAMELIN": (3.1228, 101.7371),
+    "PUDU ULU": (3.1198, 101.7308),
+    "PUDU IMPIAN": (3.1188, 101.7313),
+    "D'ALAMANDA": (3.1205, 101.7313),
+    "TAMAN PERTAMA": (3.1135, 101.7305),
+    "TAMAN KOBENA": (3.1162, 101.7306),
+    "TAMAN TENAGA": (3.1127, 101.7255),
+    "TAMAN IKAN EMAS": (3.1154, 101.7206),
+    "SRI SABAH": (3.1173, 101.7261),
+    "SRI PULAU PINANG": (3.1159, 101.7241),
+    "SRI MELAKA": (3.1103, 101.7217),
+    "SRI JOHOR": (3.1141, 101.7185),
+    "SRI KOTA": (3.0892, 101.7137),
+    "TAMAN MULIA": (3.0906, 101.7145),
+    "BANDAR TUN RAZAK": (3.0888, 101.7208),
+    "DESA TUN RAZAK": (3.0789, 101.7165),
+    "TASIKMAS": (3.0806, 101.7161),
+    "RAZAKMAS": (3.0905, 101.7212),
+    "HOSPITAL REHABILITASI": (3.1034, 101.7302),
+    "SM SAINS SELANGOR": (3.1039, 101.7204),
+    "SAINS SELANGOR": (3.1039, 101.7204),
+    "TEKNIK KUALA LUMPUR": (3.1055, 101.7212),
+    "HUKM": (3.0995, 101.7239),
+    "HCTM": (3.0995, 101.7239),
+    "TAMAN JAYA": (3.0942, 101.7235),
+    "TAMAN MIDAH": (3.0998, 101.7290),
+    "EKO CHERAS": (3.0913, 101.7398),
+    "TAMAN MUTIARA": (3.0918, 101.7375),
+    "TAMAN SEGAR": (3.0905, 101.7445),
+    "BUKIT SEGAR": (3.0917, 101.7467),
+    "TAYNTON VIEW": (3.0878, 101.7378),
+    "TAYTON VIEW": (3.0878, 101.7378),
+    "TAMAN CONNAUGHT": (3.0795, 101.7385),
+    "CONNAUGHT": (3.0795, 101.7385),
+    "MAJESTIC MAXIM": (3.0779, 101.7424),
+    "TAMAN LEN SENG": (3.0742, 101.7417),
+    "LEN SENG": (3.0742, 101.7417),
+    "BUKIT MANDARINA": (3.0762, 101.7389),
+    "MANDARINA": (3.0762, 101.7389),
+    "ORKID DESA": (3.0758, 101.7404),
+    "ALAM DAMAI": (3.0635, 101.7405),
+    "BUKIT ANGGERIK": (3.0625, 101.7480),
+    "BUKIT CHERAS": (3.0710, 101.7480),
+    "DESA CHERAS": (3.0585, 101.7375),
+    "TAMAN DELIMA": (3.0552, 101.7471),
+    "CHERAS BARU": (3.1065, 101.7475),
+    "KETUMBAR": (3.1030, 101.7480),
+    "TAMAN CHERAS UTAMA": (3.1048, 101.7485),
+    "TAMAN CHERAS": (3.1015, 101.7445),
+    "SRI BAHTERA": (3.1040, 101.7380),
+    "BANDAR TASIK SELATAN": (3.0738, 101.7168),
+    "TASIK SELATAN": (3.0738, 101.7168),
+    "RESIDENSI SATERIA": (3.0751, 101.7149),
+    "SASAR": (3.0751, 101.7149),
+    "DESA TASIK": (3.0685, 101.7150),
+    "LAKE FIELD": (3.0605, 101.7128),
+    "LAKEFIELD": (3.0605, 101.7128),
+    "SUNGAI BESI": (3.0705, 101.7125),
+    "SG BESI": (3.0705, 101.7125),
+    "KEM PERDANA": (3.0725, 101.7185),
+    "UPNM": (3.0531, 101.7234),
+    "KAMPUNG MALAYSIA": (3.0765, 101.7070),
+    "KG MALAYSIA": (3.0765, 101.7070),
+    "SRI MALAYSIA": (3.0808, 101.7090),
+    "SERI MALAYSIA": (3.0808, 101.7090),
+    "SERI ALAM": (3.1268, 101.7090),
+    "SRI ALAM": (3.1268, 101.7090),
+    "CHAN SOW LIN": (3.1205, 101.7120),
+    "TRION": (3.1252, 101.7129),
+    "JALAN JUBILEE": (3.1290, 101.7088),
+    "JUBILEE": (3.1290, 101.7088),
+    "TSUN JIN": (3.1332, 101.7098),
+    "LOKE YEW": (3.1335, 101.7075),
+    "SAN PENG": (3.1342, 101.7105),
+    "SRI SELANGOR": (3.1353, 101.7094),
+    "SRI SARAWAK": (3.1369, 101.7061),
+    "IXORA": (3.1380, 101.7190),
+    "JALAN PUDU": (3.1330, 101.7145),
+    "TAMAN DESA AMAN": (3.0995, 101.7395),
+    "DESA AMAN": (3.0995, 101.7395),
+    "RAYA PERMAI": (3.0638, 101.7102),
+    "SALAK SELATAN": (3.0985, 101.7035),
+    "SALAK JAYA": (3.0955, 101.7025),
+    "TRINITY AQUATA": (3.0762, 101.7092),
+    "TENGKU BUDRIAH": (3.1058, 101.7295),
+}
+
+PKC_POSKOD_GAZETTEER = {
+    "55100": (3.1327, 101.7160),
+    "55200": (3.1299, 101.7109),
+    "55300": (3.1220, 101.7188),
+    "56000": (3.0976, 101.7224),
+    "56100": (3.1055, 101.7415),
+    "57000": (3.0735, 101.7162),
+    "57100": (3.0802, 101.7085),
+    "50460": (3.1294, 101.7031),
+    "58200": (3.0885, 101.6915),
+    "43200": (3.0450, 101.7580),
+}
+
+
+def enrich_missing_gps_coordinates(df_cases):
+    if df_cases is None or df_cases.empty:
+        return df_cases
+
+    df_out = df_cases.copy()
+    valid_gps_mask = (
+        df_out["Lat"].notna()
+        & df_out["Lng"].notna()
+        & df_out["Lat"].between(1.0, 8.0)
+        & df_out["Lng"].between(99.0, 120.0)
+    )
+
+    enotis_lok_map = {}
+    if valid_gps_mask.any():
+        sub_g = df_out[valid_gps_mask & (df_out["Lokaliti"] != "TIADA LOKALITI")]
+        if not sub_g.empty:
+            med_df = sub_g.groupby("Lokaliti")[["Lat", "Lng"]].median()
+            for lk_nm, r_m in med_df.iterrows():
+                enotis_lok_map[str(lk_nm).upper().strip()] = (float(r_m["Lat"]), float(r_m["Lng"]))
+
+    sorted_landmarks = sorted(PKC_LANDMARK_GAZETTEER.items(), key=lambda x: len(x[0]), reverse=True)
+
+    new_lats = df_out["Lat"].tolist()
+    new_lngs = df_out["Lng"].tolist()
+    gps_src = ["GPS Tepat (WGS84)" if ok else "Tiada GPS" for ok in valid_gps_mask]
+
+    for i, ok in enumerate(valid_gps_mask):
+        if ok:
+            continue
+        lok_u = str(df_out["Lokaliti"].iloc[i] or "").upper().strip()
+        addr_u = str(df_out["Alamat"].iloc[i] or "").upper().strip()
+        inst_u = str(df_out["Institusi_Kerja"].iloc[i] or "").upper().strip()
+        blob = f"{lok_u} | {addr_u} | {inst_u}"
+
+        base_coord = None
+        src_lbl = "Tiada GPS"
+
+        if lok_u in enotis_lok_map:
+            base_coord = enotis_lok_map[lok_u]
+            src_lbl = "Padanan Lokaliti ENOTIS"
+        else:
+            for kw, crd in sorted_landmarks:
+                if kw in blob:
+                    base_coord = crd
+                    src_lbl = "Padanan Lokaliti PKC"
+                    break
+
+        if base_coord is None:
+            m_pos = re.search(r"\b(5[05678]\d{3}|43200)\b", blob)
+            if m_pos and m_pos.group(1) in PKC_POSKOD_GAZETTEER:
+                base_coord = PKC_POSKOD_GAZETTEER[m_pos.group(1)]
+                src_lbl = f"Zon Poskod ({m_pos.group(1)})"
+
+        if base_coord is not None:
+            seed_txt = lok_u if (lok_u and lok_u != "TIADA LOKALITI") else addr_u[:32]
+            h_val = 2166136261
+            for ch in seed_txt:
+                h_val = ((h_val ^ ord(ch)) * 16777619) & 0xFFFFFFFF
+            d_lat = (((h_val % 1000) / 1000.0) - 0.5) * 0.0011
+            d_lng = ((((h_val // 1000) % 1000) / 1000.0) - 0.5) * 0.0011
+            new_lats[i] = round(base_coord[0] + d_lat, 6)
+            new_lngs[i] = round(base_coord[1] + d_lng, 6)
+            gps_src[i] = src_lbl
+
+    df_out["Lat"] = new_lats
+    df_out["Lng"] = new_lngs
+    df_out["Sumber_GPS"] = gps_src
+    return df_out
+
+
 def build_unified_surveillance_dataset(enotis_dfs, local_bundles, fallback_today):
     df_enotis = pd.concat(enotis_dfs, ignore_index=True) if enotis_dfs else pd.DataFrame()
     if not df_enotis.empty:
@@ -2066,6 +2266,7 @@ def build_unified_surveillance_dataset(enotis_dfs, local_bundles, fallback_today
         df_cases["Lewat_72Jam"] = is_dk & (df_cases["Hari_Tindakan"] > 3)
         df_cases["Lewat_SLA_POA"] = is_dk & (df_cases["Hari_Tindakan"] > sla_hari)
 
+    df_cases = enrich_missing_gps_coordinates(df_cases)
     return df_cases, df_outbreaks, df_closures, df_enforcement, anchor_date
 
 
@@ -4035,7 +4236,8 @@ if uploaded_files or base_enotis or base_local:
             # 4. Peta Interaktif Spatial GPS Kes & Kluster PK Cheras / WPKL
             st.markdown("---")
             st.subheader("🗺️ Peta Interaktif Taburan Spatial GPS Kes & Kluster (PK Cheras)")
-            df_gps = df[
+
+            df_gps_base = df[
                 df["Lat"].notna()
                 & df["Lng"].notna()
                 & (df["Lat"] > 1.0)
@@ -4044,61 +4246,149 @@ if uploaded_files or base_enotis or base_local:
                 & (df["Lng"] < 120.0)
             ].copy() if not df.empty else pd.DataFrame()
 
-            if not df_gps.empty:
-                mc1, mc2 = st.columns([2.2, 1.0])
+            # Kemas kini peta secara langsung apabila Fokus Penyakit pada bar atas dipilih
+            if sel_dis_global != "SEMUA PENYAKIT" and not df_gps_base.empty:
+                df_gps_base = df_gps_base[df_gps_base["Penyakit"] == sel_dis_global].copy()
+
+            if not df_gps_base.empty:
+                mc1, mc2, mc3 = st.columns([1.45, 1.55, 0.95])
                 with mc1:
                     m_mode = st.radio(
-                        "Lapisan Peta GPS:",
+                        "Lapisan Status Kes:",
                         ["Daftar Kes & Pending Sahaja", "Semua Notifikasi (Termasuk Abai)"],
                         horizontal=True,
                         key="tdpb_gps_layer",
                     )
-                with mc2:
-                    m_style = st.selectbox("Gaya Peta:", ["carto-positron", "open-street-map"], index=0, key="tdpb_gps_style")
-
                 if "Daftar Kes" in m_mode:
-                    df_gps = df_gps[df_gps["Status_Kes"].isin(["DAFTAR KES", "DAFTAR NOTIFIKASI", "BELUM AMBIL TINDAKAN"])]
+                    df_gps_status = df_gps_base[
+                        df_gps_base["Status_Kes"].isin(["DAFTAR KES", "DAFTAR NOTIFIKASI", "BELUM AMBIL TINDAKAN"])
+                    ].copy()
+                else:
+                    df_gps_status = df_gps_base.copy()
 
-                if not df_gps.empty:
-                    lok_agg = df_gps.groupby(["Lokaliti", "Sub_Unit", "Penyakit"], as_index=False).agg(
+                map_lok_opts = ["SEMUA LOKALITI (PK CHERAS)"] + sorted(
+                    [lk for lk in df_gps_status["Lokaliti"].dropna().unique() if lk and lk != "TIADA LOKALITI"]
+                )
+                with mc2:
+                    sel_map_lok = st.selectbox(
+                        "📍 Fokus Lokaliti / Premis pada Peta (Auto-Zoom):",
+                        options=map_lok_opts,
+                        index=0,
+                        key=f"tdpb_map_lok_{sel_subunit}_{sel_dis_global}_{m_mode}",
+                    )
+                with mc3:
+                    m_style = st.selectbox(
+                        "Gaya Peta:",
+                        ["carto-positron", "open-street-map"],
+                        index=0,
+                        key="tdpb_gps_style",
+                    )
+
+                if sel_map_lok != "SEMUA LOKALITI (PK CHERAS)":
+                    df_gps_plot = df_gps_status[df_gps_status["Lokaliti"] == sel_map_lok].copy()
+                    map_zoom_lvl = 15.2
+                else:
+                    df_gps_plot = df_gps_status.copy()
+                    map_zoom_lvl = 11.9
+
+                if not df_gps_plot.empty:
+                    if "Sumber_GPS" not in df_gps_plot.columns:
+                        df_gps_plot["Sumber_GPS"] = "GPS / Lokaliti"
+                    lok_agg = df_gps_plot.groupby(["Lokaliti", "Penyakit", "Sub_Unit"], as_index=False).agg(
                         Lat=("Lat", "median"),
                         Lng=("Lng", "median"),
                         Jumlah_Kes=("Record_ID", "count"),
+                        Sumber_Koordinat=("Sumber_GPS", lambda s: s.iloc[0] if len(s) > 0 else "-"),
                     )
                     c_lat = float(lok_agg["Lat"].median())
                     c_lng = float(lok_agg["Lng"].median())
+
                     if hasattr(px, "scatter_map"):
                         fig_m = px.scatter_map(
                             lok_agg,
                             lat="Lat",
                             lon="Lng",
-                            color="Sub_Unit",
+                            color="Penyakit",
                             size="Jumlah_Kes",
-                            size_max=26,
+                            size_max=28,
                             center={"lat": c_lat, "lon": c_lng},
-                            zoom=11.8,
+                            zoom=map_zoom_lvl,
                             map_style=m_style,
                             hover_name="Lokaliti",
-                            hover_data={"Penyakit": True, "Jumlah_Kes": True, "Lat": ":.5f", "Lng": ":.5f"},
+                            hover_data={
+                                "Penyakit": True,
+                                "Sub_Unit": True,
+                                "Jumlah_Kes": True,
+                                "Sumber_Koordinat": True,
+                                "Lat": ":.5f",
+                                "Lng": ":.5f",
+                            },
+                        )
+                        fig_m.update_layout(
+                            map=dict(
+                                center=dict(lat=c_lat, lon=c_lng),
+                                zoom=map_zoom_lvl,
+                                style=m_style,
+                            )
                         )
                     else:
                         fig_m = px.scatter_mapbox(
                             lok_agg,
                             lat="Lat",
                             lon="Lng",
-                            color="Sub_Unit",
+                            color="Penyakit",
                             size="Jumlah_Kes",
-                            size_max=26,
+                            size_max=28,
                             center={"lat": c_lat, "lon": c_lng},
-                            zoom=11.8,
+                            zoom=map_zoom_lvl,
                             mapbox_style=m_style,
                             hover_name="Lokaliti",
-                            hover_data={"Penyakit": True, "Jumlah_Kes": True, "Lat": ":.5f", "Lng": ":.5f"},
+                            hover_data={
+                                "Penyakit": True,
+                                "Sub_Unit": True,
+                                "Jumlah_Kes": True,
+                                "Sumber_Koordinat": True,
+                                "Lat": ":.5f",
+                                "Lng": ":.5f",
+                            },
                         )
-                    fig_m.update_layout(height=430, margin=dict(l=0, r=0, t=10, b=0), legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0))
-                    st.plotly_chart(fig_m, use_container_width=True, key="tdpb_main_gps_map")
+                        fig_m.update_layout(
+                            mapbox=dict(
+                                center=dict(lat=c_lat, lon=c_lng),
+                                zoom=map_zoom_lvl,
+                                style=m_style,
+                            )
+                        )
+
+                    fig_m.update_layout(
+                        height=450,
+                        margin=dict(l=0, r=0, t=10, b=0),
+                        legend=dict(
+                            title="Penyakit",
+                            orientation="h",
+                            yanchor="bottom",
+                            y=1.01,
+                            x=0,
+                        ),
+                    )
+                    map_dyn_key = f"tdpb_gps_{only_cdc_scope}_{sel_subunit}_{sel_dis_global}_{sel_map_lok}_{m_mode}_{m_style}"
+                    st.plotly_chart(fig_m, use_container_width=True, key=map_dyn_key)
+                    st.caption(
+                        f"📌 Memaparkan **{int(lok_agg['Jumlah_Kes'].sum()):,} kes** merentas **{lok_agg['Lokaliti'].nunique():,} lokaliti/premis** "
+                        f"(Penyakit: **{sel_dis_global}** • Fokus Lokaliti: **{sel_map_lok}**)."
+                    )
+                    if sel_map_lok != "SEMUA LOKALITI (PK CHERAS)":
+                        st.button(
+                            f"🔎 Buka Analisis Penuh Lokaliti / Premis: {sel_map_lok}",
+                            key=f"btn_map_open_lok_{sel_map_lok}",
+                            on_click=jump_to_lokaliti_and_disease,
+                            args=(sel_map_lok, sel_dis_global),
+                            use_container_width=True,
+                        )
+                else:
+                    st.info("Tiada kes aktif dengan koordinat lokasi bagi pilihan tapisan ini.")
             else:
-                st.info("Tiada koordinat WGS84 ditemui dalam tapisan semasa (koordinat GPS tersedia dalam fail ENOTIS).")
+                st.info(f"Tiada koordinat lokasi ditemui bagi tapisan penyakit '{sel_dis_global}'.")
 
             # 5. Highlight Lokaliti / Institusi Beban Kes Tertinggi & Penutupan Premis Akta 342
             st.markdown("---")
