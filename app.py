@@ -5855,9 +5855,9 @@ if uploaded_files or base_enotis or base_local:
                         fig_poa.update_layout(height=330, margin=dict(t=16, b=10, l=10, r=10), paper_bgcolor="rgba(255,255,255,0.75)", plot_bgcolor="rgba(255,255,255,0.55)", legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0))
                         st.plotly_chart(fig_poa, use_container_width=True, key="ai_poa_cdc_bar")
 
-                            render_poa_interactive_table_and_drilldown(
-                                df_poa_k, poa_m, sel_poa_lbl, key_prefix="main_tab2"
-                            )
+                        render_poa_interactive_table_and_drilldown(
+                            df_poa_k, poa_m, sel_poa_lbl, key_prefix="main_tab2"
+                        )
 
                 with cp2:
                     df_su_c = ai_analytics["df_subunit_corr"]
