@@ -4139,8 +4139,8 @@ def render_survelan_wabak_png(df_akt, df_tmt, df_blm, report_date):
 
     y = pad
     x0, x_end = pad, pad + total_w
-    draw.rectangle([x0, y, x_end, y + h_title], fill="#e0f2fe", outline=b_col, width=lw)
-    draw_c((x0, y, x_end, y + h_title), [f"SURVEILLANCEWATCH PK CHERAS — STATUS WABAK ({fmt_date_short(report_date)})"], f_title, "#0f172a")
+    draw.rectangle([x0, y, x_end, y + h_title], fill="#065f46", outline=b_col, width=lw)
+    draw_c((x0, y, x_end, y + h_title), [f"SURVEILLANCEWATCH PK CHERAS — STATUS WABAK ({fmt_date_short(report_date)})"], f_title, "#ffffff")
     y += h_title + h_gap
 
     for idx_s, (s_title, s_bg, cell_tint, df_s, is_lap_sec) in enumerate(secs):
@@ -4151,8 +4151,8 @@ def render_survelan_wabak_png(df_akt, df_tmt, df_blm, report_date):
         cx = x0
         active_hdrs = headers_lap if is_lap_sec else headers_std
         for cw, h_lines in zip(col_widths, active_hdrs):
-            draw.rectangle([cx, y, cx + cw, y + h_hdr], fill="#fde68a", outline=b_col, width=lw)
-            draw_c((cx, y, cx + cw, y + h_hdr), h_lines, f_hdr, "#0f172a")
+            draw.rectangle([cx, y, cx + cw, y + h_hdr], fill="#d1fae5", outline=b_col, width=lw)
+            draw_c((cx, y, cx + cw, y + h_hdr), h_lines, f_hdr, "#064e3b")
             cx += cw
         y += h_hdr
 
@@ -5464,6 +5464,173 @@ def render_ai_qa_visuals_and_response(question, analytics, anchor_date, embedded
         # =========================================================
 # PENGURUSAN STATE, MUAT NAIK DWI-FAIL & BAR KAWALAN EKSEKUTIF
 # =========================================================
+
+# =========================================================
+# TEMA VISUAL KHAS SURVEILLANCEWATCH (EMERALD BIO-SHIELD & DEEP TEAL)
+# =========================================================
+st.markdown(
+    """
+    <style>
+    /* 1. Latar Belakang Mesh Eksekutif: Emerald Mist, Seafoam Jade & Warm Pearl */
+    .stApp, [data-testid="stAppViewContainer"] {
+        background:
+            radial-gradient(circle at 8% 12%, rgba(16, 185, 129, 0.16) 0%, transparent 42%),
+            radial-gradient(circle at 92% 10%, rgba(13, 148, 136, 0.15) 0%, transparent 40%),
+            radial-gradient(circle at 82% 85%, rgba(245, 158, 11, 0.09) 0%, transparent 45%),
+            radial-gradient(circle at 18% 88%, rgba(20, 184, 166, 0.12) 0%, transparent 42%),
+            linear-gradient(160deg, #f0fdf4 0%, #f0fdfa 48%, #f8fafc 100%) !important;
+    }
+
+    /* 2. Pentas Utama (Hero Landing Stage) & Banner Aktif */
+    .lg-landing-stage, .lg-banner {
+        background: linear-gradient(135deg, rgba(255, 255, 255, 0.88) 0%, rgba(236, 253, 245, 0.82) 55%, rgba(240, 253, 250, 0.88) 100%) !important;
+        border: 1.5px solid rgba(13, 148, 136, 0.28) !important;
+        box-shadow: 0 20px 44px -14px rgba(6, 78, 59, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+    }
+    .lg-eyebrow {
+        background: rgba(209, 250, 229, 0.90) !important;
+        color: #065f46 !important;
+        border: 1px solid rgba(16, 185, 129, 0.35) !important;
+    }
+    .lg-live-dot {
+        background: #059669 !important;
+        box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.25) !important;
+    }
+    .lg-hero-title {
+        background: linear-gradient(92deg, #022c22 0%, #065f46 38%, #0d9488 75%, #059669 100%) !important;
+        -webkit-background-clip: text !important;
+        -webkit-text-fill-color: transparent !important;
+    }
+    .lg-feature-pill {
+        background: rgba(240, 253, 250, 0.92) !important;
+        border: 1px solid rgba(13, 148, 136, 0.26) !important;
+        color: #064e3b !important;
+    }
+
+    /* 3. Zon Muat Naik Dwi-Fail (Drag & Drop) */
+    [data-testid="stFileUploader"] {
+        background: rgba(255, 255, 255, 0.80) !important;
+        border: 1.5px solid rgba(13, 148, 136, 0.26) !important;
+        border-radius: 18px !important;
+    }
+    [data-testid="stFileUploaderDropzone"] {
+        background: linear-gradient(135deg, rgba(240, 253, 250, 0.72), rgba(236, 253, 245, 0.60)) !important;
+        border: 1.5px dashed rgba(13, 148, 136, 0.48) !important;
+    }
+
+    /* 4. Butang Navigasi Ruang Kerja & Tindakan Utama */
+    div.stButton > button[kind="primary"],
+    [data-testid="stBaseButton-primary"] {
+        background: linear-gradient(135deg, #064e3b 0%, #0f766e 52%, #059669 100%) !important;
+        color: #ffffff !important;
+        border: 1px solid rgba(5, 150, 105, 0.65) !important;
+        box-shadow: 0 10px 22px -6px rgba(6, 95, 70, 0.42) !important;
+    }
+    div.stButton > button[kind="primary"]:hover,
+    [data-testid="stBaseButton-primary"]:hover {
+        background: linear-gradient(135deg, #022c22 0%, #065f46 52%, #0d9488 100%) !important;
+        box-shadow: 0 12px 26px -5px rgba(6, 95, 70, 0.52) !important;
+    }
+    div.stButton > button[kind="secondary"],
+    [data-testid="stBaseButton-secondary"],
+    div.stDownloadButton > button {
+        background: rgba(255, 255, 255, 0.86) !important;
+        color: #064e3b !important;
+        border: 1px solid rgba(13, 148, 136, 0.30) !important;
+    }
+    div.stButton > button[kind="secondary"]:hover,
+    [data-testid="stBaseButton-secondary"]:hover,
+    div.stDownloadButton > button:hover {
+        background: rgba(204, 251, 241, 0.65) !important;
+        border-color: #0d9488 !important;
+        color: #022c22 !important;
+    }
+
+    /* 5. Kad KPI Liquid-Glass, Kad Analisis AI & Tab */
+    .ai-hover-card:not(.risk-exec-card) {
+        background: linear-gradient(145deg, rgba(255, 255, 255, 0.90) 0%, rgba(240, 253, 250, 0.78) 100%) !important;
+        border: 1px solid rgba(13, 148, 136, 0.24) !important;
+        box-shadow: 0 10px 26px -8px rgba(6, 78, 59, 0.10) !important;
+    }
+    .ai-hover-card:not(.risk-exec-card):hover {
+        border-color: rgba(5, 150, 105, 0.52) !important;
+        box-shadow: 0 16px 32px -8px rgba(6, 95, 70, 0.18) !important;
+    }
+    [data-baseweb="tab"][aria-selected="true"] {
+        color: #065f46 !important;
+        border-bottom-color: #059669 !important;
+        font-weight: 800 !important;
+    }
+
+    /* 6. Radar Risiko Wabak & Triaj */
+    .risk-radar-strip {
+        background: linear-gradient(135deg, rgba(255, 255, 255, 0.90) 0%, rgba(236, 253, 245, 0.80) 100%) !important;
+        border: 1.5px solid rgba(13, 148, 136, 0.28) !important;
+    }
+    .risk-radar-eyebrow {
+        background: #d1fae5 !important;
+        color: #065f46 !important;
+        border: 1px solid rgba(5, 150, 105, 0.32) !important;
+    }
+    .rc-sed {
+        background: #ccfbf1 !important;
+        color: #0f766e !important;
+        border-color: rgba(13, 148, 136, 0.35) !important;
+    }
+    .risk-card-sederhana {
+        border-left: 4px solid #0d9488 !important;
+    }
+
+    /* 7. Jadual Pipeline Harian, Status Wabak & Jadual Data POA */
+    .sw-wrapper {
+        background: rgba(255, 255, 255, 0.94) !important;
+        border: 1.5px solid rgba(13, 148, 136, 0.28) !important;
+        box-shadow: 0 12px 28px -10px rgba(6, 78, 59, 0.12) !important;
+    }
+    .sw-title-banner {
+        background: linear-gradient(90deg, #042f2e 0%, #065f46 52%, #0f766e 100%) !important;
+        color: #ffffff !important;
+        letter-spacing: 0.03em !important;
+    }
+    .sw-col-hdr {
+        background: linear-gradient(180deg, #d1fae5 0%, #a7f3d0 100%) !important;
+        color: #064e3b !important;
+    }
+    .sw-lok-link, .sw-cnt-link {
+        color: #0f766e !important;
+    }
+    .sw-lok-link:hover, .sw-cnt-link:hover {
+        background-color: #ccfbf1 !important;
+        color: #022c22 !important;
+    }
+    .ai-data-table thead th {
+        background: linear-gradient(180deg, #d1fae5 0%, #a7f3d0 100%) !important;
+        color: #064e3b !important;
+        border-bottom: 2px solid #0d9488 !important;
+    }
+    body .stApp tr.poa-click-row:hover td {
+        background-color: #ccfbf1 !important;
+    }
+    .ep-active-banner {
+        background: linear-gradient(90deg, rgba(236, 253, 245, 0.95), rgba(240, 253, 250, 0.92)) !important;
+        border: 1px solid rgba(13, 148, 136, 0.30) !important;
+        border-left: 5px solid #0d9488 !important;
+    }
+
+    /* 8. Portal Gelembung Audit Terapung (Dark Pine-Emerald Glass) */
+    .ai-tooltip-bubble {
+        background: linear-gradient(165deg, rgba(4, 47, 46, 0.97) 0%, rgba(15, 23, 42, 0.97) 100%) !important;
+        border: 1px solid rgba(45, 212, 191, 0.38) !important;
+        box-shadow: 0 22px 44px -10px rgba(2, 44, 34, 0.65) !important;
+    }
+    .ai-tooltip-bubble .tooltip-title {
+        color: #6ee7b7 !important;
+        border-bottom-color: rgba(45, 212, 191, 0.28) !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 VIEW_DAILY = "📋 Status Harian, Pipeline & Peta GPS"
 VIEW_LOCALITY = "📍 Analisis Lokaliti, Institusi & Trend"
 VIEW_AI = "🧠 Pusat Analisis AI, POA CDC & Audit"
