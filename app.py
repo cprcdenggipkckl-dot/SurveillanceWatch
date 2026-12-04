@@ -1620,9 +1620,9 @@ def add_one_month_exact(dt_ser):
 
 def compute_final_report_delay_audit(df_outbreaks, ref_date):
     """
-    Menilai prestasi & kelewatan penghantaran Laporan Akhir Wabak mengikut POA Cawangan Survelan 2026 (Bidang 2, Isu 2):
-    Formula: (Bil. laporan akhir diterima <= 30 hari dari Tarikh Tamat Wabak / Jumlah Wabak Tamat tahun semasa) x 100%
-    Sasaran: PKD / JKN = 95.0%  |  KKM = 85.0%  |  Buffer Dalaman JKN = +25 hari dari Tarikh Tamat Wabak.
+    Menilai prestasi & kelewatan penghantaran Laporan Akhir Wabak mengikut buku kerja Wabak & POA Survelan 2026:
+    Tarikh Last Hantar Laporan = Lajur Due KKM (+30 hari inklusif dari Tarikh Tamat Wabak, iaitu Tarikh Tamat + 29 hari;
+    cth: Last Onset 21/10/2026 -> Tamat 30/10/2026 -> Last Hantar 28/11/2026).
     """
     empty_meta = {
         "total_wabak": 0,
@@ -1652,9 +1652,17 @@ def compute_final_report_delay_audit(df_outbreaks, ref_date):
     last_onset = pd.to_datetime(df_w["Tkh_Onset_Akhir"], errors="coerce").fillna(
         pd.to_datetime(df_w["Tkh_Kejadian"], errors="coerce")
     )
-    tkh_tamat = pd.to_datetime(df_w["Tkh_Tamat"], errors="coerce")
-    due_jkn_25 = (tkh_tamat + pd.Timedelta(days=25)).dt.normalize()
-    due_kkm_30 = (tkh_tamat + pd.Timedelta(days=30)).dt.normalize()
+    tkh_tamat = pd.to_datetime(df_w["Tkh_Tamat"], errors="coerce").dt.normalize()
+    due_jkn_25 = (
+        pd.to_datetime(df_w["Due_JKN"], errors="coerce").dt.normalize()
+        if "Due_JKN" in df_w.columns
+        else pd.Series([pd.NaT] * len(df_w), index=df_w.index)
+    ).fillna((tkh_tamat + pd.Timedelta(days=25)).dt.normalize())
+    due_kkm_30 = (
+        pd.to_datetime(df_w["Due_KKM"], errors="coerce").dt.normalize()
+        if "Due_KKM" in df_w.columns
+        else pd.Series([pd.NaT] * len(df_w), index=df_w.index)
+    ).fillna((tkh_tamat + pd.Timedelta(days=29)).dt.normalize())
     tkh_hantar = fix_upload_date_vs_onset(last_onset, pd.to_datetime(df_w["Tkh_Upload_Laporan"], errors="coerce"))
 
     rows = []
@@ -1674,41 +1682,42 @@ def compute_final_report_delay_audit(df_outbreaks, ref_date):
             kat_lewat = "WABAK MASIH AKTIF (DIKECUALIKAN)"
             lewat_hari = 0
             tempoh_dari_tamat = 0
-            status_teks = "Aktif (Belum Tamat)"
+            status_teks = f"Aktif (Last Hantar: {fmt_date_short(dk_dt)})" if pd.notna(dk_dt) else "Aktif (Belum Tamat)"
             rank_sort = 5
         else:
             cmp_dt = up_dt.normalize() if (is_done and pd.notna(up_dt)) else ref_ts
-            tempoh_dari_tamat = int((cmp_dt - tm_dt.normalize()).days) if pd.notna(tm_dt) else 0
+            tempoh_dari_tamat = int((cmp_dt - tm_dt).days) if pd.notna(tm_dt) else 0
             diff_kkm = int((cmp_dt - dk_dt).days) if pd.notna(dk_dt) else 0
+            diff_jkn = int((cmp_dt - dj_dt).days) if pd.notna(dj_dt) else 0
 
             if not is_done:
                 if diff_kkm > 0:
                     kat_lewat = "BELUM HANTAR (LEWAT >30H KKM)"
                     lewat_hari = diff_kkm
-                    status_teks = f"Lewat {diff_kkm} hari ({tempoh_dari_tamat}h dari Tamat)"
+                    status_teks = f"Lewat {diff_kkm} hari (Last Hantar: {fmt_date_short(dk_dt)})"
                     rank_sort = 0
-                elif tempoh_dari_tamat > 25:
-                    baki_kkm = max(30 - tempoh_dari_tamat, 0)
+                elif diff_jkn > 0:
+                    baki_kkm = abs(diff_kkm)
                     kat_lewat = "AMARAN JKN (>25H • BAKI ≤5H KE KKM)"
                     lewat_hari = 0
-                    status_teks = f"Melepasi 25h JKN (Baki {baki_kkm}h ke KKM)"
+                    status_teks = f"Zon JKN (Baki {baki_kkm}h ke {fmt_date_short(dk_dt)})"
                     rank_sort = 1
                 else:
-                    baki_kkm = max(30 - tempoh_dari_tamat, 0)
+                    baki_kkm = abs(diff_kkm)
                     kat_lewat = "DALAM TEMPOH (≤25H)"
                     lewat_hari = 0
-                    status_teks = f"Baki {baki_kkm} hari ke KKM"
+                    status_teks = f"Baki {baki_kkm} hari"
                     rank_sort = 2
             else:
-                if pd.notna(up_dt) and tempoh_dari_tamat > 30:
-                    lewat_hari = tempoh_dari_tamat - 30
+                if pd.notna(up_dt) and diff_kkm > 0:
+                    lewat_hari = diff_kkm
                     kat_lewat = "SELESAI (LEWAT >30H DARI TAMAT)"
-                    status_teks = f"Hantar hari ke-{tempoh_dari_tamat} (Lewat {lewat_hari}h)"
+                    status_teks = f"Hantar lewat {lewat_hari} hari (> {fmt_date_short(dk_dt)})"
                     rank_sort = 3
                 else:
                     lewat_hari = 0
                     kat_lewat = "PATUH POA (≤30H DARI TAMAT)"
-                    status_teks = f"Patuh (Hari ke-{max(tempoh_dari_tamat, 0)} dari Tamat)" if pd.notna(up_dt) else "Patuh (≤30h)"
+                    status_teks = f"Patuh ({abs(diff_kkm)}h sebelum due)" if pd.notna(up_dt) else "Patuh (≤30h)"
                     rank_sort = 4
 
         rows.append({
@@ -2669,7 +2678,10 @@ def parse_local_cdc_workbook(raw_bytes, source_name="Local_CDC"):
                 t_ons_last = harmonize_date_with_me(parse_mixed_date_series(df_lw.get("ONSET TERAKHIR")), me_w_hint).fillna(t_kej)
                 t_tamat = parse_mixed_date_series(df_lw.get("TARIKH TAMAT WABAK"))
                 due_u6 = parse_mixed_date_series(df_lw.iloc[:, 17]) if df_lw.shape[1] > 17 else (t_tamat + pd.Timedelta(days=10))
-                due_jkn = (t_tamat + pd.Timedelta(days=25)).dt.normalize()
+                due_jkn_raw = parse_mixed_date_series(df_lw.iloc[:, 18]) if df_lw.shape[1] > 18 else pd.Series([pd.NaT] * len(df_lw), index=df_lw.index)
+                due_kkm_raw = parse_mixed_date_series(df_lw.iloc[:, 19]) if df_lw.shape[1] > 19 else pd.Series([pd.NaT] * len(df_lw), index=df_lw.index)
+                due_jkn = due_jkn_raw.dt.normalize().fillna((t_tamat + pd.Timedelta(days=25)).dt.normalize())
+                due_kkm = due_kkm_raw.dt.normalize().fillna((t_tamat + pd.Timedelta(days=29)).dt.normalize())
                 due_kkm = (t_tamat + pd.Timedelta(days=30)).dt.normalize()
                 due_kkm = parse_mixed_date_series(df_lw.iloc[:, 19]) if df_lw.shape[1] > 19 else due_jkn
                 st_lap_raw = df_lw.iloc[:, 20].fillna("BELUM").astype(str).str.strip().str.upper() if df_lw.shape[1] > 20 else pd.Series(["BELUM"] * len(df_lw), index=df_lw.index)
@@ -2743,7 +2755,7 @@ def parse_local_cdc_workbook(raw_bytes, source_name="Local_CDC"):
 
 
 @st.cache_data(show_spinner="Memproses fail data survelan...")
-def read_any_surveillance_bytes(raw_bytes, file_name, _cache_v="v8_poa_survelan_2026"):
+def read_any_surveillance_bytes(raw_bytes, file_name, _cache_v="v9_tamat_due_28nov"):
     fname_low = file_name.lower()
 
     def try_csv(b_data):
@@ -3830,24 +3842,36 @@ def build_survelan_wabak_tables(df_outbreaks, df_cases, report_date):
             t_m = pd.Timestamp(r["Tkh_Kejadian"]).normalize() if pd.notna(r["Tkh_Kejadian"]) else pd.NaT
             t_ons = pd.Timestamp(r["Tkh_Onset_Akhir"]).normalize() if pd.notna(r["Tkh_Onset_Akhir"]) else t_m
             t_end = pd.Timestamp(r["Tkh_Tamat"]).normalize() if pd.notna(r["Tkh_Tamat"]) else pd.NaT
-            due_jkn = (t_end + pd.Timedelta(days=25)).normalize() if pd.notna(t_end) else pd.NaT
-            due_kkm = (t_end + pd.Timedelta(days=30)).normalize() if pd.notna(t_end) else pd.NaT
+            due_jkn = (
+                pd.Timestamp(r["Due_JKN"]).normalize()
+                if ("Due_JKN" in r and pd.notna(r["Due_JKN"]))
+                else ((t_end + pd.Timedelta(days=25)).normalize() if pd.notna(t_end) else pd.NaT)
+            )
+            due_kkm = (
+                pd.Timestamp(r["Due_KKM"]).normalize()
+                if ("Due_KKM" in r and pd.notna(r["Due_KKM"]))
+                else ((t_end + pd.Timedelta(days=29)).normalize() if pd.notna(t_end) else pd.NaT)
+            )
 
             if st_w != "TAMAT":
-                lewat_txt = "WABAK AKTIF"
+                baki_akt = int((due_kkm - report_date).days) if pd.notna(due_kkm) else 0
+                lewat_txt = f"WABAK AKTIF (BAKI {max(baki_akt, 0)}H)" if pd.notna(due_kkm) else "WABAK AKTIF"
                 lewat_state = "AKTIF"
                 diff_kkm = -999
             elif pd.notna(due_kkm):
                 diff_kkm = int((report_date - due_kkm).days)
-                hari_dari_tamat = int((report_date - t_end).days)
+                diff_jkn = int((report_date - due_jkn).days) if pd.notna(due_jkn) else -1
                 if diff_kkm > 0:
-                    lewat_txt = f"LEWAT {diff_kkm} HARI (>30H)"
+                    lewat_txt = f"LEWAT {diff_kkm} HARI"
                     lewat_state = "LEWAT"
-                elif hari_dari_tamat > 25:
-                    lewat_txt = f"ZON JKN (BAKI {30 - hari_dari_tamat}H)"
+                elif diff_kkm == 0:
+                    lewat_txt = "DUE HARI INI"
+                    lewat_state = "DUE"
+                elif diff_jkn > 0:
+                    lewat_txt = f"ZON JKN (BAKI {abs(diff_kkm)}H)"
                     lewat_state = "DUE"
                 else:
-                    lewat_txt = f"BAKI {30 - hari_dari_tamat} HARI"
+                    lewat_txt = f"BAKI {abs(diff_kkm)} HARI"
                     lewat_state = "DALAM_TEMPOH"
             else:
                 lewat_txt = "-"
@@ -3867,7 +3891,7 @@ def build_survelan_wabak_tables(df_outbreaks, df_cases, report_date):
                 "ONSET TERAKHIR": fmt_date_short(t_ons),
                 "TARIKH TAMAT": fmt_date_short(t_end),
                 "DUE JKN (+25H)": fmt_date_short(due_jkn),
-                "DUE KKM (+30H)": fmt_date_short(due_kkm),
+                "LAST HANTAR LAPORAN": fmt_date_short(due_kkm),
                 "STATUS LEWAT": lewat_txt,
                 "_lewat_state": lewat_state,
                 "_diff_due": diff_kkm,
@@ -3908,7 +3932,7 @@ def build_survelan_wabak_tables(df_outbreaks, df_cases, report_date):
                 "ONSET TERAKHIR": fmt_date_short(grp["Tkh_Onset"].max() if grp["Tkh_Onset"].notna().any() else t_in_m),
                 "TARIKH TAMAT": fmt_date_short(t_in_m + pd.Timedelta(days=ip_d)),
                 "DUE JKN (+25H)": "-",
-                "DUE KKM (+30H)": "-",
+                "LAST HANTAR LAPORAN": "-",
                 "STATUS LEWAT": "-",
                 "_lewat_state": "AKTIF",
                 "_diff_due": -999,
@@ -3949,14 +3973,14 @@ def render_survelan_wabak_html(df_akt, df_tmt, df_blm, report_date):
 
     hdr_lap_cells = (
         '<th class="sw-col-hdr" style="width:38px;">BIL</th>'
-        '<th class="sw-col-hdr" style="width:58px;">ME</th>'
-        '<th class="sw-col-hdr" style="width:118px;">PENYAKIT</th>'
+        '<th class="sw-col-hdr" style="width:56px;">ME</th>'
+        '<th class="sw-col-hdr" style="width:116px;">PENYAKIT</th>'
         '<th class="sw-col-hdr">LOKALITI / INSTITUSI KEJADIAN</th>'
-        '<th class="sw-col-hdr" style="width:88px;">TARIKH<br>TAMAT</th>'
-        '<th class="sw-col-hdr" style="width:88px;">DUE JKN<br>(+25 HARI)</th>'
-        '<th class="sw-col-hdr" style="width:88px;">DUE KKM<br>(+30 HARI)</th>'
-        '<th class="sw-col-hdr" style="width:142px;background:#fecaca !important;color:#7f1d1d !important;">STATUS KELEWATAN<br>(POA ≤30H TAMAT)</th>'
-        '<th class="sw-col-hdr" style="width:56px;">BIL<br>KES</th>'
+        '<th class="sw-col-hdr" style="width:88px;">ONSET<br>TERAKHIR</th>'
+        '<th class="sw-col-hdr" style="width:88px;">TARIKH TAMAT<br>WABAK (2×IP)</th>'
+        '<th class="sw-col-hdr" style="width:94px;">LAST HANTAR<br>LAPORAN (30H)</th>'
+        '<th class="sw-col-hdr" style="width:142px;background:#fecaca !important;color:#7f1d1d !important;">STATUS KELEWATAN<br>(HARI)</th>'
+        '<th class="sw-col-hdr" style="width:54px;">BIL<br>KES</th>'
         '<th class="sw-col-hdr" style="width:132px;">PEGAWAI<br>PENYIASAT (IO)</th>'
     )
 
@@ -4024,9 +4048,9 @@ def render_survelan_wabak_html(df_akt, df_tmt, df_blm, report_date):
                 f'<td style="background:#f8fafc;font-weight:700;text-align:center;">{html.escape(str(r["ME"]))}</td>'
                 f'<td style="background:{row_tint};color:{fg_tint};font-weight:700;text-align:left;">{html.escape(str(r["PENYAKIT"]))}</td>'
                 f'<td class="sw-lok-link" data-sw-idx="{c_idx}" title="Klik untuk analisis lokaliti/institusi">{html.escape(lok_disp)}</td>'
+                f'<td style="background:#ffffff;text-align:center;">{html.escape(str(r["ONSET TERAKHIR"]))}</td>'
                 f'<td style="background:#ffffff;text-align:center;font-weight:600;">{html.escape(str(r["TARIKH TAMAT"]))}</td>'
-                f'<td style="background:#ffffff;text-align:center;">{html.escape(str(r["DUE JKN (+25H)"]))}</td>'
-                f'<td style="background:#ffffff;text-align:center;font-weight:700;">{html.escape(str(r["DUE KKM (+30H)"]))}</td>'
+                f'<td style="background:#ffffff;text-align:center;font-weight:700;">{html.escape(str(r["LAST HANTAR LAPORAN"]))}</td>'
                 f'<td style="background:{row_tint};text-align:center;">{badge_html}</td>'
                 f'<td style="background:#ffffff;font-weight:700;text-align:right;">{int(r["BIL KES"])}</td>'
                 f'<td style="background:#ffffff;text-align:left;font-size:0.78rem;">{html.escape(str(r["IO"]))}</td>'
@@ -4048,7 +4072,7 @@ def render_survelan_wabak_html(df_akt, df_tmt, df_blm, report_date):
         '<thead><tr><th colspan="10" class="sw-sec-tamat">✅ WABAK TAMAT TERKINI (DALAM TEMPOH 21 HARI)</th></tr>'
         f"<tr>{hdr_cells}</tr></thead><tbody>{tmt_body}</tbody></table>"
         '<table class="sw-table">'
-        '<thead><tr><th colspan="10" class="sw-sec-lap">⏳ PEMANTAUAN LAPORAN AKHIR WABAK BELUM HANTAR (POA SURVELAN 2026: ≤ 30 HARI DARI TARIKH TAMAT WABAK)</th></tr>'
+        '<thead><tr><th colspan="10" class="sw-sec-lap">⏳ PEMANTAUAN KELEWATAN LAPORAN AKHIR WABAK BELUM HANTAR (KRITERIA: ≤ 30 HARI DARI TARIKH TAMAT WABAK)</th></tr>'
         f"<tr>{hdr_lap_cells}</tr></thead><tbody>{blm_body}</tbody></table>"
         "</div>"
     )
@@ -4067,15 +4091,15 @@ def render_survelan_wabak_png(df_akt, df_tmt, df_blm, report_date):
     f_cell = ImageFont.truetype(f_reg_p, 9 * scale)
     f_cell_b = ImageFont.truetype(f_bld_p, 9 * scale)
 
-    col_widths = [w * scale for w in [36, 52, 114, 336, 92, 92, 92, 136, 46, 154]]
+    col_widths = [w * scale for w in [36, 52, 114, 336, 92, 92, 96, 134, 46, 152]]
     total_w = sum(col_widths)
     headers_std = [
         ["BIL"], ["ME"], ["PENYAKIT"], ["LOKALITI / PREMIS"], ["SUB-UNIT"],
         ["JENIS PREMIS"], ["TKH MULA"], ["TKH TAMAT"], ["KES"], ["IO PENYIASAT"]
     ]
     headers_lap = [
-        ["BIL"], ["ME"], ["PENYAKIT"], ["LOKALITI / PREMIS"], ["TKH TAMAT"],
-        ["DUE JKN (+25H)"], ["DUE KKM (+30H)"], ["STATUS POA"], ["KES"], ["IO PENYIASAT"]
+        ["BIL"], ["ME"], ["PENYAKIT"], ["LOKALITI / PREMIS"], ["LAST ONSET"],
+        ["TKH TAMAT"], ["LAST HANTAR"], ["KELEWATAN"], ["KES"], ["IO PENYIASAT"]
     ]
 
     h_title, h_gap, h_sec, h_hdr, h_row, h_tiada, h_space, pad = (
@@ -4085,7 +4109,7 @@ def render_survelan_wabak_png(df_akt, df_tmt, df_blm, report_date):
     secs = [
         ("WABAK AKTIF & KES KEUTAMAAN TINGGI", "#991b1b", "#fee2e2", df_akt, False),
         ("WABAK TAMAT TERKINI (21 HARI)", "#065f46", "#dcfce7", df_tmt, False),
-        ("LAPORAN AKHIR WABAK BELUM HANTAR (POA: <= 30 HARI DARI TARIKH TAMAT)", "#7c2d12", "#fef3c7", df_blm, True),
+        ("KELEWATAN LAPORAN AKHIR BELUM HANTAR (<= 30 HARI DARI TARIKH TAMAT WABAK)", "#7c2d12", "#fef3c7", df_blm, True),
     ]
 
     body_h = sum((len(d) * h_row if (d is not None and not d.empty) else h_tiada) + h_sec + h_hdr for _, _, _, d, _ in secs)
@@ -4148,9 +4172,9 @@ def render_survelan_wabak_png(df_akt, df_tmt, df_blm, report_date):
                         (str(r["ME"]), "#f8fafc", "c", f_cell_b, "#0f172a"),
                         (str(r["PENYAKIT"]), st_bg_c, "l", f_cell_b, st_fg_c),
                         (str(r["LOKALITI / PREMIS"]), "#ffffff", "l", f_cell, "#0f172a"),
-                        (str(r["TARIKH TAMAT"]), "#ffffff", "c", f_cell, "#0f172a"),
-                        (str(r["DUE JKN (+25H)"]), "#ffffff", "c", f_cell, "#0f172a"),
-                        (str(r["DUE KKM (+30H)"]), "#ffffff", "c", f_cell_b, "#0f172a"),
+                        (str(r["ONSET TERAKHIR"]), "#ffffff", "c", f_cell, "#0f172a"),
+                        (str(r["TARIKH TAMAT"]), "#ffffff", "c", f_cell_b, "#0f172a"),
+                        (str(r["LAST HANTAR LAPORAN"]), "#ffffff", "c", f_cell_b, "#0f172a"),
                         (str(r["STATUS LEWAT"]), st_bg_c, "c", f_cell_b, st_fg_c),
                         (str(int(r["BIL KES"])), "#ffffff", "c", f_cell_b, "#0f172a"),
                         (str(r["IO"])[:21], "#ffffff", "l", f_cell, "#0f172a"),
@@ -4408,31 +4432,39 @@ def compute_poa_cdc_summary(df_sub, df_ob_sub=None, privacy_on=True, eval_date=N
         ob_tamat = df_ob_sub[df_ob_sub["Status_Wabak"] == "TAMAT"].copy()
         den_ob = len(ob_tamat)
         t_lo_all = pd.to_datetime(ob_tamat["Tkh_Onset_Akhir"], errors="coerce").fillna(pd.to_datetime(ob_tamat["Tkh_Kejadian"], errors="coerce"))
-        t_tmt_all = pd.to_datetime(ob_tamat["Tkh_Tamat"], errors="coerce")
-        t_upl_all = fix_upload_date_vs_onset(t_lo_all, pd.to_datetime(ob_tamat["Tkh_Upload_Laporan"], errors="coerce"))
-        d_from_tamat = (t_upl_all.dt.normalize() - t_tmt_all.dt.normalize()).dt.days
+        t_tmt_all = pd.to_datetime(ob_tamat["Tkh_Tamat"], errors="coerce").dt.normalize()
+        t_due_jkn_all = (
+            pd.to_datetime(ob_tamat["Due_JKN"], errors="coerce").dt.normalize()
+            if "Due_JKN" in ob_tamat.columns
+            else pd.Series([pd.NaT] * len(ob_tamat), index=ob_tamat.index)
+        ).fillna((t_tmt_all + pd.Timedelta(days=25)).dt.normalize())
+        t_due_kkm_all = (
+            pd.to_datetime(ob_tamat["Due_KKM"], errors="coerce").dt.normalize()
+            if "Due_KKM" in ob_tamat.columns
+            else pd.Series([pd.NaT] * len(ob_tamat), index=ob_tamat.index)
+        ).fillna((t_tmt_all + pd.Timedelta(days=29)).dt.normalize())
+        t_upl_all = fix_upload_date_vs_onset(t_lo_all, pd.to_datetime(ob_tamat["Tkh_Upload_Laporan"], errors="coerce")).dt.normalize()
 
-        ok_ob = (ob_tamat["Status_Laporan"] == "SELESAI") & t_upl_all.notna() & t_tmt_all.notna() & (d_from_tamat <= 30)
+        ok_ob = (ob_tamat["Status_Laporan"] == "SELESAI") & t_upl_all.notna() & t_due_kkm_all.notna() & (t_upl_all <= t_due_kkm_all)
         num_ob = int(ok_ob.sum())
         ob_bad_raw = ob_tamat[~ok_ob].copy()
 
         if not ob_bad_raw.empty:
             b_tmt = t_tmt_all.loc[ob_bad_raw.index]
             b_upl = t_upl_all.loc[ob_bad_raw.index]
-            b_due_jkn = (b_tmt + pd.Timedelta(days=25)).dt.normalize()
-            b_due_kkm = (b_tmt + pd.Timedelta(days=30)).dt.normalize()
-            cmp_s = b_upl.dt.normalize().where((ob_bad_raw["Status_Laporan"] == "SELESAI") & b_upl.notna(), ref_eval_dt)
-            tempoh_s = (cmp_s - b_tmt.dt.normalize()).dt.days.fillna(0).astype(int)
+            b_due_jkn = t_due_jkn_all.loc[ob_bad_raw.index]
+            b_due_kkm = t_due_kkm_all.loc[ob_bad_raw.index]
+            cmp_s = b_upl.where((ob_bad_raw["Status_Laporan"] == "SELESAI") & b_upl.notna(), ref_eval_dt)
             lewat_kkm_s = (cmp_s - b_due_kkm).dt.days.fillna(0).astype(int)
 
             sebab_list = []
-            for st_l, lw_d, tmp_d in zip(ob_bad_raw["Status_Laporan"], lewat_kkm_s, tempoh_s):
+            for st_l, lw_d, dk_d in zip(ob_bad_raw["Status_Laporan"], lewat_kkm_s, b_due_kkm):
                 if st_l == "SELESAI":
-                    sebab_list.append(f"Selesai tetapi dihantar hari ke-{tmp_d} (Lewat {max(lw_d, 1)}h >30h)")
+                    sebab_list.append(f"Selesai tetapi dihantar lewat {max(lw_d, 1)} hari (> Last Hantar {fmt_date_short(dk_d)})")
                 elif lw_d > 0:
-                    sebab_list.append(f"Belum dihantar & lewat {lw_d} hari melepasi Due KKM (+30h)")
+                    sebab_list.append(f"Belum dihantar & lewat {lw_d} hari (> Last Hantar {fmt_date_short(dk_d)})")
                 else:
-                    sebab_list.append(f"Belum dihantar (Baki {abs(lw_d)} hari ke Due KKM +30h)")
+                    sebab_list.append(f"Belum dihantar (Baki {abs(lw_d)} hari ke {fmt_date_short(dk_d)})")
 
             bad_ob = pd.DataFrame({
                 "Bil": range(1, len(ob_bad_raw) + 1),
@@ -4442,9 +4474,9 @@ def compute_poa_cdc_summary(df_sub, df_ob_sub=None, privacy_on=True, eval_date=N
                 "Lokaliti / Premis": ob_bad_raw["Lokaliti"].astype(str).values,
                 "Tarikh Tamat Wabak": [fmt_date_short(d) for d in b_tmt],
                 "Due JKN (+25h)": [fmt_date_short(d) for d in b_due_jkn],
-                "Due KKM (+30h)": [fmt_date_short(d) for d in b_due_kkm],
+                "Last Hantar Laporan": [fmt_date_short(d) for d in b_due_kkm],
                 "Tkh Hantar": [fmt_date_short(u) if s == "SELESAI" else "-" for u, s in zip(b_upl, ob_bad_raw["Status_Laporan"])],
-                "Tempoh (Hari)": tempoh_s.values,
+                "Tempoh (Hari)": [max(int(x), 0) for x in lewat_kkm_s],
                 "Pegawai Penyiasat (IO)": ob_bad_raw["Pegawai_Penyiasat"].astype(str).values,
                 "Sebab Tidak Capai POA": sebab_list,
             })
@@ -4460,7 +4492,7 @@ def compute_poa_cdc_summary(df_sub, df_ob_sub=None, privacy_on=True, eval_date=N
                 den_ob,
                 95.0,
                 bad_ob,
-                f"Laporan akhir wabak diterima ke CPRC KKM ≤ 30 hari dari Tarikh Tamat Wabak (Sasaran PKD/JKN: 95% | Sasaran KKM: 85% [{kkm_85_status}])",
+                f"Laporan akhir wabak diterima ke CPRC KKM ≤ 30 hari inklusif dari Tarikh Tamat Wabak (Sasaran PKD/JKN: 95% | Sasaran KKM: 85% [{kkm_85_status}])",
             )
         )
 
