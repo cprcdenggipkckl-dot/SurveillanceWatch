@@ -2826,27 +2826,91 @@ def compute_active_surveillance_risk_items(df_cases, df_outbreaks, report_date):
     risk_items = []
     seen_loks = set()
 
-    # 1. Wabak Aktif atau Laporan Akhir Tertunggak daripada LAPORAN WABAK
+    def _get_case_slice_stats(lok_target, peny_target):
+        """Mengumpul statistik kes individu khusus bagi lokaliti & penyakit ini daripada pangkalan data kes."""
+        info = {
+            "n_dk": 0,
+            "n_pend": 0,
+            "n_ab": 0,
+            "c_7d": 0,
+            "c_prev7d": 0,
+            "n_gt72": 0,
+            "top_fac": "-",
+            "age_txt": "-",
+            "sla_jam": DISEASE_META.get(peny_target, ("-", 72, 14, False, None, None))[1],
+            "ip_hari": DISEASE_META.get(peny_target, ("-", 72, 14, False, None, None))[2],
+        }
+        if df_cases is None or df_cases.empty:
+            return info
+        sub = df_cases[
+            (df_cases["Lokaliti"].astype(str).str.strip().str.upper() == str(lok_target).strip().upper())
+            & (df_cases["Penyakit"] == peny_target)
+        ]
+        if sub.empty:
+            return info
+        info["n_dk"] = int((sub["Status_Kes"] == "DAFTAR KES").sum())
+        info["n_pend"] = int(sub["Status_Kes"].isin(["BELUM AMBIL TINDAKAN", "DAFTAR NOTIFIKASI"]).sum())
+        info["n_ab"] = int((sub["Status_Kes"] == "ABAI").sum())
+        info["n_gt72"] = int(sub["Lewat_72Jam"].sum()) if "Lewat_72Jam" in sub.columns else 0
+        if sub["Tkh_Input"].notna().any():
+            info["c_7d"] = int(((sub["Tkh_Input"] >= (report_date - pd.Timedelta(days=6))) & (sub["Tkh_Input"] <= report_date)).sum())
+            info["c_prev7d"] = int(
+                ((sub["Tkh_Input"] >= (report_date - pd.Timedelta(days=13))) & (sub["Tkh_Input"] <= (report_date - pd.Timedelta(days=7)))).sum()
+            )
+        valid_fac = sub["Fasiliti_Pemberitahu"][
+            ~sub["Fasiliti_Pemberitahu"].astype(str).str.upper().isin(["TIDAK DINYATAKAN", "DALAM SEMAKAN", "-", "NAN", ""])
+        ]
+        if not valid_fac.empty:
+            info["top_fac"] = str(valid_fac.mode().iloc[0])
+        ages = pd.to_numeric(sub["Umur"], errors="coerce").dropna()
+        if not ages.empty:
+            info["age_txt"] = (
+                f"{int(round(ages.median()))} thn"
+                if len(ages) == 1
+                else f"Median {int(round(ages.median()))} thn ({int(ages.min())}–{int(ages.max())} thn)"
+            )
+        return info
+
+    # 1. Wabak Aktif, Wabak Terkini atau Laporan Akhir Tertunggak daripada LAPORAN WABAK
     if df_outbreaks is not None and not df_outbreaks.empty:
         for _, rw in df_outbreaks.iterrows():
             is_act = str(rw["Status_Wabak"]).upper() == "AKTIF"
             due_dt = pd.Timestamp(rw["Due_JKN"]) if pd.notna(rw["Due_JKN"]) else pd.NaT
-            is_overdue_rep = (str(rw["Status_Laporan"]).upper() == "BELUM") and pd.notna(due_dt) and (due_dt.normalize() <= report_date + pd.Timedelta(days=3))
+            st_lap_up = str(rw["Status_Laporan"]).strip().upper()
+            is_overdue_rep = (st_lap_up == "BELUM") and pd.notna(due_dt) and (due_dt.normalize() <= report_date + pd.Timedelta(days=3))
             is_recent_w = pd.notna(rw["Tkh_Kejadian"]) and ((report_date - pd.Timestamp(rw["Tkh_Kejadian"]).normalize()).days <= 21)
 
             if not (is_act or is_overdue_rep or is_recent_w):
                 continue
 
+            peny_str = str(rw["Penyakit"])
+            lok_raw = str(rw["Lokaliti"]).strip()
+            c_stats = _get_case_slice_stats(lok_raw, peny_str)
+
             t_mula = pd.Timestamp(rw["Tkh_Kejadian"]).normalize() if pd.notna(rw["Tkh_Kejadian"]) else report_date
-            tempoh = max((report_date - t_mula).days, 1)
+            t_ons_last = pd.Timestamp(rw["Tkh_Onset_Akhir"]).normalize() if pd.notna(rw["Tkh_Onset_Akhir"]) else pd.NaT
+            t_tamat = pd.Timestamp(rw["Tkh_Tamat"]).normalize() if pd.notna(rw["Tkh_Tamat"]) else pd.NaT
+
+            # Penyebut tempoh penularan: guna tarikh tamat sebenar jika wabak telah TAMAT, atau tarikh laporan jika masih AKTIF
+            end_vel_dt = report_date if is_act else (t_tamat if (pd.notna(t_tamat) and t_tamat >= t_mula) else report_date)
+            tempoh = max(int((end_vel_dt - t_mula).days), 1)
             kes = max(int(rw["Bil_Kes"]), 1)
             vel = kes / tempoh
-            ar_val = float(rw["Attack_Rate_Pct"]) if pd.notna(rw["Attack_Rate_Pct"]) else 0.0
+
+            terdedah_val = int(rw["Terdedah"]) if (pd.notna(rw["Terdedah"]) and float(rw["Terdedah"]) > 0) else None
+            ar_val = float(rw["Attack_Rate_Pct"]) if pd.notna(rw["Attack_Rate_Pct"]) else (
+                round((kes / terdedah_val) * 100.0, 2) if terdedah_val else 0.0
+            )
             premis = str(rw["Jenis_Premis"]).upper()
+            penutupan_str = str(rw.get("Penutupan", "TIDAK")).upper()
+            final_diag = str(rw.get("Final_Diagnosa", peny_str))
             is_inst = any(k in premis for k in ["SEK", "TASKA", "TADIKA", "ASRAMA", "PUSAT JAGAAN", "INSTITUSI"])
             hp = bool(rw["High_Priority"])
+            ip_days = int(rw["IP_Wabak_Hari"]) if pd.notna(rw["IP_Wabak_Hari"]) else c_stats["ip_hari"]
 
-            p_vel = min(max(vel * 30.0, ar_val * 0.8), 35.0)
+            vel_pts = vel * 30.0
+            ar_pts = ar_val * 0.8
+            p_vel = min(max(vel_pts, ar_pts), 35.0)
             p_cas = min(kes * 3.5, 30.0)
             p_exp = 20.0 if is_inst else min(tempoh * 0.7, 20.0)
             p_bon = 15 if (is_act and hp) else (12 if is_act else (10 if is_overdue_rep else 5))
@@ -2857,34 +2921,88 @@ def compute_active_surveillance_risk_items(df_cases, df_outbreaks, report_date):
             ci_l = max(0.0, proj_14d - 1.96 * np.sqrt(max(proj_14d, 0.5))) if is_act else 0.0
             ci_u = (proj_14d + 1.96 * np.sqrt(max(proj_14d, 0.5))) if is_act else 0.0
 
-            lok_raw = str(rw["Lokaliti"]).strip()
-            seen_loks.add((lok_raw, str(rw["Penyakit"])))
+            seen_loks.add((lok_raw, peny_str))
+
+            ar_denom_txt = (
+                f"Attack Rate = Pengangka <b>{kes} kes</b> ÷ Penyebut <b>{terdedah_val:,} orang terdedah</b> di {html.escape(premis)} × 100 = <b>{ar_val:.2f}%</b> (skor AR = {ar_val:.2f} × 0.8 = {ar_pts:.1f})"
+                if terdedah_val
+                else f"Attack Rate = <b>{ar_val:.2f}%</b> (populasi terdedah tidak dinyatakan; skor AR = {ar_pts:.1f})"
+            )
+            vel_explain = (
+                f"Velocity = Pengangka <b>{kes} kes</b> ÷ Penyebut <b>{tempoh} hari aktif</b> ({fmt_date_short(t_mula)} → {fmt_date_short(end_vel_dt)}) = <b>{vel:.2f} kes/hari</b> "
+                f"(skor Velocity = {vel:.2f} × 30 = {vel_pts:.1f}).<br>"
+                f"{ar_denom_txt}.<br>"
+                f"Formula mengambil nilai tertinggi: min(max({vel_pts:.1f}, {ar_pts:.1f}), 35) = <b>{p_vel:.1f} / 35</b>."
+            )
+            cas_explain = (
+                f"min(Pengangka <b>{kes} kes wabak</b> × 3.5 mata/kes, Penyebut had 30) = <b>{p_cas:.1f} / 30</b> "
+                f"(mencapai had penuh 30/30 pada ≥9 kes kerana setiap kes menggandakan beban saringan kontak rapat PPKP)."
+            )
+            exp_explain = (
+                f"Premis <b>{html.escape(premis)}</b> dikelaskan sebagai <b>Institusi Berketumpatan Tinggi</b> → diberi skor penuh <b>20.0 / 20</b> "
+                f"(kontak rapat berterusan dalam ruang tertutup & risiko penutupan Seksyen 18 Akta 342; pemantauan wajib 2× inkubasi = <b>{ip_days} hari</b>)."
+                if is_inst
+                else f"Premis bukan institusi (<b>{html.escape(premis)}</b>): min(Tempoh <b>{tempoh} hari</b> × 0.7, 20) = <b>{p_exp:.1f} / 20</b> "
+                f"(diukur berbanding tempoh pemantauan 2× inkubasi {html.escape(peny_str)} selama <b>{ip_days} hari</b>)."
+            )
+            if is_act and hp:
+                bon_explain = f"<b>+15 / 15</b> kerana <b>{html.escape(peny_str)}</b> ialah Penyakit Keutamaan Tinggi POA CDC yang masih berstatus <b>WABAK AKTIF</b> (wajib respon kecemasan segera)."
+            elif is_act:
+                bon_explain = f"<b>+12 / 15</b> kerana rantaian penularan wabak masih <b>AKTIF</b> (belum melepasi tarikh tamat pemantauan {fmt_date_short(t_tamat)})."
+            elif is_overdue_rep:
+                bon_explain = f"<b>+10 / 15</b> kerana <b>Laporan Akhir Wabak BELUM dihantar</b> dan menghampiri/melepasi tarikh akhir 1 bulan dari Last Onset ({fmt_date_short(due_dt)})."
+            else:
+                bon_explain = "<b>+5 / 15</b> bagi pemantauan pasca-wabak terkini dalam tempoh 21 hari terakhir."
+
+            pois_explain = (
+                f"Kadar harian λ = max(0.6 × Velocity {vel:.2f}, Pengangka {kes} kes ÷ Penyebut 14 hari) = <b>{rate_d:.2f} kes/hari</b>; "
+                f"Unjuran +14h = 14 hari × {rate_d:.2f} = <b>{proj_14d:.1f} kes</b> (95% CI: <b>{ci_l:.1f} – {ci_u:.1f} kes</b>)."
+                if is_act
+                else "Wabak telah berstatus <b>TAMAT</b> → unjuran kes baharu +14 hari ditetapkan <b>0.0 kes</b> (fokus pada penghantaran Laporan Akhir & pemantauan semula)."
+            )
 
             risk_items.append({
+                "source_type": "WABAK RASMI (BUKU KERJA WABAK)",
                 "score": score,
                 "vel": round(vel, 2),
                 "lok_raw": lok_raw,
                 "lok_disp": clean_locality_display(lok_raw),
-                "penyakit": str(rw["Penyakit"]),
+                "penyakit": peny_str,
+                "final_diag": final_diag,
                 "sub_unit": str(rw["Sub_Unit"]),
                 "ref_id": str(rw["No_Rujukan"]),
                 "status_label": "WABAK AKTIF" if is_act else ("LAPORAN BELUM HANTAR" if is_overdue_rep else "WABAK TERKINI"),
                 "kes": kes,
+                "terdedah": terdedah_val,
                 "tempoh": tempoh,
                 "ar_pct": ar_val,
                 "premis": premis,
+                "penutupan": penutupan_str,
+                "st_laporan": st_lap_up,
+                "due_str": fmt_date_short(due_dt),
+                "t_ons_str": fmt_date_short(t_ons_last),
+                "t_tamat_str": fmt_date_short(t_tamat),
                 "io": str(rw["Pegawai_Penyiasat"]),
+                "sla_jam": c_stats["sla_jam"],
+                "ip_days": ip_days,
+                "high_prio": hp,
+                "c_stats": c_stats,
                 "p_vel": p_vel,
                 "p_cas": p_cas,
                 "p_exp": p_exp,
                 "p_bon": p_bon,
+                "vel_explain": vel_explain,
+                "cas_explain": cas_explain,
+                "exp_explain": exp_explain,
+                "bon_explain": bon_explain,
+                "pois_explain": pois_explain,
                 "proj_14d": round(proj_14d, 1),
                 "ci_l": round(ci_l, 1),
                 "ci_u": round(ci_u, 1),
                 "t_mula_str": fmt_date_short(t_mula),
             })
 
-    # 2. Kluster Aktif Semasa & Kes Keutamaan Tinggi / Lewat >72j daripada kes harian
+    # 2. Kluster Aktif Semasa & Kes Keutamaan Tinggi / Daftar >72j daripada pangkalan data kes harian
     if df_cases is not None and not df_cases.empty:
         recent_win = df_cases[
             (df_cases["Tkh_Input"].notna())
@@ -2898,25 +3016,31 @@ def compute_active_surveillance_risk_items(df_cases, df_outbreaks, report_date):
             if (lok, peny) in seen_loks:
                 continue
             ip_days = int(grp["IP_Wabak_Hari"].iloc[0]) if grp["IP_Wabak_Hari"].notna().any() else 14
+            sla_jam = int(grp["SLA_Jam"].iloc[0]) if grp["SLA_Jam"].notna().any() else 72
             sub_ip = grp[grp["Tkh_Input"] >= (report_date - pd.Timedelta(days=ip_days))]
             if sub_ip.empty:
                 continue
 
             is_hp = bool(sub_ip["High_Priority"].any())
-            n_pend_72 = int((sub_ip["Status_Kes"].isin(["BELUM AMBIL TINDAKAN", "DAFTAR NOTIFIKASI"]) & sub_ip["Lewat_72Jam"]).sum())
-            if len(sub_ip) < 2 and not is_hp and n_pend_72 == 0:
+            n_gt72 = int(sub_ip["Lewat_72Jam"].sum()) if "Lewat_72Jam" in sub_ip.columns else 0
+            if len(sub_ip) < 2 and not is_hp and n_gt72 == 0:
                 continue
 
+            c_stats = _get_case_slice_stats(lok, peny)
             t_m = sub_ip["Tkh_Input"].min().normalize()
-            tempoh = max((report_date - t_m).days, 1)
+            t_ons_max = sub_ip["Tkh_Onset"].max() if sub_ip["Tkh_Onset"].notna().any() else pd.NaT
+            t_end_est = t_m + pd.Timedelta(days=ip_days)
+            tempoh = max(int((report_date - t_m).days), 1)
             kes = len(sub_ip)
             vel = kes / tempoh
             c_7d = int((sub_ip["Tkh_Input"] >= (report_date - pd.Timedelta(days=6))).sum())
 
-            p_vel = min(vel * 32.0, 35.0)
-            p_cas = min(c_7d * 7.5 + n_pend_72 * 8.0, 30.0)
+            vel_pts = vel * 32.0
+            cas_pts = c_7d * 7.5 + n_gt72 * 8.0
+            p_vel = min(vel_pts, 35.0)
+            p_cas = min(cas_pts, 30.0)
             p_exp = min(tempoh * 0.8, 20.0)
-            p_bon = 15 if is_hp else (10 if n_pend_72 > 0 else 5)
+            p_bon = 15 if is_hp else (10 if n_gt72 > 0 else 5)
             score = min(100, int(round(p_vel + p_cas + p_exp + p_bon)))
 
             rate_d = max(c_7d / 7.0, vel * 0.5)
@@ -2924,30 +3048,76 @@ def compute_active_surveillance_risk_items(df_cases, df_outbreaks, report_date):
             ci_l = max(0.0, proj_14d - 1.96 * np.sqrt(max(proj_14d, 0.5)))
             ci_u = proj_14d + 1.96 * np.sqrt(max(proj_14d, 0.5))
 
-            st_lbl = "KEUTAMAAN TINGGI" if is_hp else ("TERTUNGGAK >72J" if n_pend_72 > 0 else "KLUSTER AKTIF")
+            st_lbl = "KEUTAMAAN TINGGI" if is_hp else ("DAFTAR >72J" if n_gt72 > 0 else "KLUSTER AKTIF")
+
+            vel_explain = (
+                f"Velocity = Pengangka <b>{kes} kes dalam tetingkap 2× inkubasi ({ip_days}h)</b> ÷ Penyebut <b>{tempoh} hari penularan</b> "
+                f"(sejak kes pertama {fmt_date_short(t_m)} hingga {fmt_date_short(report_date)}) = <b>{vel:.2f} kes/hari</b>.<br>"
+                f"Formula: min({vel:.2f} × 32, Penyebut had 35) = <b>{p_vel:.1f} / 35</b>."
+            )
+            cas_explain = (
+                f"min((Kes 7-Hari Terkini <b>{c_7d}</b> × 7.5) + (Daftar Kes >72j <b>{n_gt72}</b> × 8.0), Penyebut had 30) = "
+                f"min({cas_pts:.1f}, 30) = <b>{p_cas:.1f} / 30</b> "
+                f"(mengukur pecutan kes baharu minggu ini serta risiko kelewatan pendaftaran kes)."
+            )
+            exp_explain = (
+                f"min(Tempoh aktif <b>{tempoh} hari</b> × 0.8, Penyebut had 20) = <b>{p_exp:.1f} / 20</b> "
+                f"(diukur berbanding tetingkap pemantauan wajib 2× tempoh inkubasi <b>{html.escape(str(peny))}</b> iaitu <b>{ip_days} hari</b>)."
+            )
+            if is_hp:
+                bon_explain = f"<b>+15 / 15</b> kerana <b>{html.escape(str(peny))}</b> tersenarai sebagai Penyakit Keutamaan Tinggi CDC (wajib siasatan/kawalan ≤{sla_jam} jam walaupun 1 kes)."
+            elif n_gt72 > 0:
+                bon_explain = f"<b>+10 / 15</b> kerana terdapat <b>{n_gt72} Daftar Kes melebihi SLA 72 jam</b> di lokaliti ini."
+            else:
+                bon_explain = f"<b>+5 / 15</b> kerana pengelompokan ≥2 kes aktif dikesan dalam tempoh 2× inkubasi ({ip_days} hari)."
+
+            pois_explain = (
+                f"Kadar harian λ = max(Pengangka <b>{c_7d} kes 7h</b> ÷ Penyebut <b>7 hari</b>, 0.5 × Velocity {vel:.2f}) = <b>{rate_d:.2f} kes/hari</b> "
+                f"(penyebut 7 menormalkan purata kes harian minggu terkini).<br>"
+                f"Unjuran +14h = 14 hari × {rate_d:.2f} = <b>{proj_14d:.1f} kes</b> (95% CI: 14λ ± 1.96√14λ = <b>{ci_l:.1f} – {ci_u:.1f} kes</b>)."
+            )
+
             risk_items.append({
+                "source_type": "KLUSTER KES HARIAN (E-NOTIS / IN-HOUSE)",
                 "score": score,
                 "vel": round(vel, 2),
                 "lok_raw": str(lok),
                 "lok_disp": clean_locality_display(lok),
                 "penyakit": str(peny),
+                "final_diag": str(peny),
                 "sub_unit": str(sub_ip["Sub_Unit"].iloc[0]),
-                "ref_id": f"KLUSTER-{peny[:4]}",
+                "ref_id": f"KLUSTER-{str(peny)[:5]}",
                 "status_label": st_lbl,
                 "kes": kes,
+                "terdedah": None,
                 "tempoh": tempoh,
                 "ar_pct": 0.0,
-                "premis": "KOMUNITI / INSTITUSI",
+                "premis": "KOMUNITI / LOKALITI",
+                "penutupan": "-",
+                "st_laporan": "-",
+                "due_str": "-",
+                "t_ons_str": fmt_date_short(t_ons_max),
+                "t_tamat_str": fmt_date_short(t_end_est),
                 "io": str(sub_ip["Pegawai_Penyiasat"].iloc[0]),
+                "sla_jam": sla_jam,
+                "ip_days": ip_days,
+                "high_prio": is_hp,
+                "c_stats": c_stats,
                 "p_vel": p_vel,
                 "p_cas": p_cas,
                 "p_exp": p_exp,
                 "p_bon": p_bon,
+                "vel_explain": vel_explain,
+                "cas_explain": cas_explain,
+                "exp_explain": exp_explain,
+                "bon_explain": bon_explain,
+                "pois_explain": pois_explain,
                 "proj_14d": round(proj_14d, 1),
                 "ci_l": round(ci_l, 1),
                 "ci_u": round(ci_u, 1),
-                "t_mula_str": fmt_date_short(t_m),
+                "t_mula_str": fmt_date_short(t_mula if "t_mula" in locals() else t_m),
             })
+            risk_items[-1]["t_mula_str"] = fmt_date_short(t_m)
 
     for it in risk_items:
         sc = it["score"]
@@ -2957,21 +3127,31 @@ def compute_active_surveillance_risk_items(df_cases, df_outbreaks, report_date):
             it["tier_icon"] = "🔴"
             it["badge_bg"] = "#fee2e2"
             it["badge_fg"] = "#991b1b"
-            it["tier_reason"] = "Skor ≥70: Wabak aktif berisiko tinggi, penyakit keutamaan segera (Mpox/Difteria/Kolera/Measles), atau tindakan kes tertunggak >72 jam."
+            it["tier_reason"] = (
+                f"Skor Pengangka <b>{sc}</b> melepasi ambang ≥70 daripada Penyebut <b>100</b>: menandakan penularan berkelajuan tinggi, "
+                f"premis institusi berisiko tinggi, atau penyakit keutamaan segera ({html.escape(it['penyakit'])} — SLA ≤{it['sla_jam']} jam). "
+                "Wajib mobilisasi siasatan lapangan, saringan kontak & kawalan sanitasi segera."
+            )
         elif sc >= 45:
             it["tier"] = "TINGGI"
             it["tier_cls"] = "risk-card-tinggi"
             it["tier_icon"] = "🟠"
             it["badge_bg"] = "#fef3c7"
             it["badge_fg"] = "#92400e"
-            it["tier_reason"] = "Skor 45–69: Kluster institusi (Sekolah/Taska/Tadika) atau laporan akhir wabak menghampiri tarikh akhir SLA."
+            it["tier_reason"] = (
+                f"Skor Pengangka <b>{sc}</b> berada dalam julat 45–69 daripada Penyebut <b>100</b>: kluster institusi/komuniti aktif atau "
+                "tindakan laporan/SLA yang memerlukan pemantauan rapi PPKP supaya tidak meningkat ke tahap Kritikal."
+            )
         else:
             it["tier"] = "SEDERHANA"
             it["tier_cls"] = "risk-card-sederhana"
             it["tier_icon"] = "🔵"
             it["badge_bg"] = "#e0f2fe"
             it["badge_fg"] = "#075985"
-            it["tier_reason"] = "Skor 0–44: Kluster terkawal dalam tempoh pemantauan 2× tempoh inkubasi."
+            it["tier_reason"] = (
+                f"Skor Pengangka <b>{sc}</b> berada dalam julat 0–44 daripada Penyebut <b>100</b>: kluster terkawal dalam tempoh pemantauan "
+                f"2× tempoh inkubasi ({it['ip_days']} hari bagi {html.escape(it['penyakit'])})."
+            )
 
     risk_items.sort(key=lambda x: (x["score"], x["kes"]), reverse=True)
     return risk_items[:16]
@@ -2989,24 +3169,61 @@ def render_front_risk_radar_html(df_cases, df_outbreaks, report_date):
         clickable_items.append((it["lok_raw"], it["penyakit"]))
         lok_esc = html.escape(it["lok_disp"])
         peny_esc = html.escape(it["penyakit"])
+        cs = it["c_stats"]
+        terdedah_disp = f"{it['terdedah']:,} orang" if it["terdedah"] else "Tiada rekod populasi tertutup"
+        mom_diff = cs["c_7d"] - cs["c_prev7d"]
+        mom_lbl = f"{mom_diff:+d} kes ({cs['c_7d']} kes 7H kini vs {cs['c_prev7d']} kes 7H lalu)"
+        hp_txt = "YA (Respon Segera Wajib)" if it["high_prio"] else "Piawai mengikut garis panduan CDC"
+
+        extra_ob_line = (
+            f"• <b>Populasi Terdedah & Attack Rate:</b> {it['kes']} kes / {terdedah_disp} (AR: <b>{it['ar_pct']:.2f}%</b>) | Penutupan Akta 342: <b>{html.escape(it['penutupan'])}</b><br>"
+            f"• <b>Status Laporan Akhir:</b> <b>{html.escape(it['st_laporan'])}</b> (Due +1 Bulan Last Onset: <b>{html.escape(it['due_str'])}</b>)<br>"
+            if "WABAK RASMI" in it["source_type"]
+            else ""
+        )
+
         bubble_html = (
             f'<div class="ai-tooltip-bubble">'
             f'<div class="tooltip-title">{it["tier_icon"]} #{idx_rk + 1} [{peny_esc}] {lok_esc} — {it["tier"]} ({it["score"]}/100)</div>'
-            f'<div class="tooltip-section"><b>Mengapa Tahap {it["tier"]}?</b><br>{it["tier_reason"]}</div>'
-            f'<div class="tooltip-section"><b>Pecahan Kiraan Skor Triaj CDC (0–100):</b>'
+            f'<div class="tooltip-section">'
+            f'<b>📍 Profil Spesifik Lokaliti & Penyakit Ini:</b><br>'
+            f'• <b>Sumber Pengesanan:</b> {html.escape(it["source_type"])} (Rujukan: <b>{html.escape(it["ref_id"])}</b>)<br>'
+            f'• <b>Sub-Unit & Penyakit:</b> {html.escape(it["sub_unit"])} — <b>{peny_esc}</b> (Diagnosa: {html.escape(it["final_diag"])})<br>'
+            f'• <b>Parameter POA Penyakit Ini:</b> SLA Tindakan <b>≤{it["sla_jam"]} jam</b> | Pemantauan 2× Inkubasi: <b>{it["ip_days"]} hari</b> | Keutamaan Tinggi: <b>{hp_txt}</b><br>'
+            f'• <b>Jenis Premis & Garis Masa:</b> <b>{html.escape(it["premis"])}</b> | Mula: <b>{it["t_mula_str"]}</b> | Onset Akhir: <b>{it["t_ons_str"]}</b> | Tamat/Jangkaan: <b>{it["t_tamat_str"]}</b><br>'
+            f'{extra_ob_line}'
+            f'• <b>Rekod Kes di Lokaliti Ini:</b> Daftar Kes: <b>{cs["n_dk"]}</b> • Dalam Siasatan: <b>{cs["n_pend"]}</b> • Abai: <b>{cs["n_ab"]}</b> • Daftar >72j: <b>{cs["n_gt72"]}</b><br>'
+            f'• <b>Momentum Mingguan & Demografi:</b> {mom_lbl} | Umur: <b>{html.escape(cs["age_txt"])}</b><br>'
+            f'• <b>Fasiliti Pemberitahu Utama:</b> {html.escape(cs["top_fac"])} | <b>Pegawai Penyiasat (IO):</b> {html.escape(it["io"])}'
+            f'</div>'
+            f'<div class="tooltip-section">'
+            f'<b>🧭 Mengapa Skor Dikira Begini & Rasional Penyebut (/100)?</b><br>'
+            f'{it["tier_reason"]}<br>'
+            f'<span style="color:#cbd5e1;font-size:0.77rem;"><i>Mengapa Penyebut Ditetapkan 100?</i> Indeks triaj membahagikan <b>100 mata</b> kepada 4 pemberat epidemiologi '
+            f'(<b>35</b> Kelajuan + <b>30</b> Beban Kes + <b>20</b> Risiko Premis/Tempoh + <b>15</b> Keutamaan Klinikal = <b>100</b>) supaya pelbagai penyakit berbeza '
+            f'(cth: Influenza di sekolah vs Mpox/Difteria vs HFMD di Taska) dapat dibandingkan secara adil di atas satu skala tindakan yang seragam.</span>'
+            f'</div>'
+            f'<div class="tooltip-section"><b>🧮 Audit Pengangka (Numerator) & Penyebut (Denominator) 4 Komponen:</b>'
             f'<div class="tooltip-formula">'
-            f'• Halaju / Attack Rate ({it["vel"]:.2f}/h | AR {it["ar_pct"]:.1f}%): <b>{it["p_vel"]:.1f} / 35</b><br>'
-            f'• Beban Kes & Lonjakan ({it["kes"]} kes): <b>{it["p_cas"]:.1f} / 30</b><br>'
-            f'• Risiko Institusi / Tempoh ({html.escape(it["premis"])}): <b>{it["p_exp"]:.1f} / 20</b><br>'
-            f'• Bonus Keutamaan ({html.escape(it["status_label"])}): <b>+{it["p_bon"]} / 15</b><br>'
-            f'<b>Jumlah Skor = {it["score"]} / 100 ({it["tier"]})</b>'
-            f"</div></div>"
+            f'<b>1. Halaju (Velocity) / Attack Rate — [{it["p_vel"]:.1f} / 35 mata]:</b><br>'
+            f'{it["vel_explain"]}<br>'
+            f'<i>Sebab Penyebut 35:</i> Pemberat terbesar (35%) kerana kelajuan jangkitan harian menentukan risiko letusan luar kawalan.<br><br>'
+            f'<b>2. Beban Kes, Lonjakan 7H & Tunggakan SLA — [{it["p_cas"]:.1f} / 30 mata]:</b><br>'
+            f'{it["cas_explain"]}<br>'
+            f'<i>Sebab Penyebut 30:</i> Mewakili 30% skor untuk menggambarkan beban sebenar saringan kontak & keperluan kawalan di lokasi.<br><br>'
+            f'<b>3. Risiko Premis Institusi & Tempoh 2× Inkubasi — [{it["p_exp"]:.1f} / 20 mata]:</b><br>'
+            f'{it["exp_explain"]}<br>'
+            f'<i>Sebab Penyebut 20:</i> Mewakili 20% skor kerana institusi padat (Sekolah/Taska) mempunyai kontak rapat berterusan yang tinggi.<br><br>'
+            f'<b>4. Bonus Keutamaan Penyakit POA & Status Operasi — [+{it["p_bon"]} / 15 mata]:</b><br>'
+            f'{it["bon_explain"]}<br>'
+            f'<i>Sebab Penyebut 15:</i> Mewakili 15% skor sebagai pemecah seri klinikal supaya penyakit berbahaya kekal diberi keutamaan tertinggi.<br><br>'
+            f'<b>JUMLAH SKOR TRIAJ = round({it["p_vel"]:.1f} + {it["p_cas"]:.1f} + {it["p_exp"]:.1f} + {it["p_bon"]}) = {it["score"]} / 100 ({it["tier"]})</b>'
+            f'</div></div>'
             f'<div class="tooltip-current">'
-            f'<b>📈 Unjuran Poisson (+14 Hari) & Maklumat Siasatan:</b><br>'
-            f'• <b>Unjuran Kes (+14h):</b> <b>{it["proj_14d"]:.1f} kes</b> (95% CI: <b>{it["ci_l"]:.1f} – {it["ci_u"]:.1f}</b>)<br>'
-            f'• <b>Rujukan:</b> {html.escape(it["ref_id"])} | <b>Mula:</b> {it["t_mula_str"]} | <b>IO:</b> {html.escape(it["io"])}<br>'
-            f'<div style="margin-top:6px;color:#7dd3fc;font-weight:700;">👆 Klik kad ini untuk membuka Analisis Lokaliti / Institusi →</div>'
-            f"</div></div>"
+            f'<b>📈 Metodologi Unjuran Poisson (+14 Hari) di Lokaliti Ini:</b><br>'
+            f'{it["pois_explain"]}'
+            f'<div style="margin-top:6px;color:#7dd3fc;font-weight:700;">👆 Klik kad ini untuk membuka Analisis Lokaliti / Institusi penuh →</div>'
+            f'</div></div>'
         )
         cards_html.append(
             f'<div class="ai-hover-card risk-exec-card {it["tier_cls"]}" data-rk-idx="{idx_rk}" title="Klik untuk analisis {lok_esc}">'
@@ -3035,7 +3252,7 @@ def render_front_risk_radar_html(df_cases, df_outbreaks, report_date):
         '<div class="risk-radar-title-group">'
         '<span class="risk-radar-eyebrow">LIVE TRIAGE • SURVEILLANCEWATCH</span>'
         '<span class="risk-radar-title">Radar Risiko Wabak, Institusi & Kes Keutamaan CDC</span>'
-        '<span class="risk-radar-sub">(Arah kursor untuk audit skor • Klik kad untuk buka lokaliti/premis)</span>'
+        '<span class="risk-radar-sub">(Arah kursor untuk audit penuh pengangka/penyebut • Klik kad untuk buka lokaliti/premis)</span>'
         "</div>"
         '<div class="risk-radar-counts">'
         f'<span class="rc-chip rc-krit">● {n_k} Kritikal</span>'
