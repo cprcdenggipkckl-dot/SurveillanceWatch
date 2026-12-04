@@ -1853,6 +1853,458 @@ def compute_fomema_clinic_audit(df_all_cases, target_yr, privacy_on=True):
     return fac_grp, df_det, meta_f
 
 
+def render_poa_cawangan_survelan_2026_scorecard(
+    df_all_cases,
+    df_ob_eval,
+    lap_meta,
+    curr_yr,
+    max_me_yr,
+    eval_date,
+    privacy_on=True,
+):
+    """
+    Kad Skor Interaktif Lengkap POA Cawangan Survelan 2026 (JKWPKL&P):
+    Merangkumi kesemua 18 Indikator Tanggungjawab PKD (+ 5 Indikator Rujukan JKN/PKTT = 23 Indikator Penuh)
+    merentas 4 Bidang Utama tanpa memerlukan sebarang perubahan pada fail Excel.
+    """
+    st.markdown("---")
+    st.subheader("🛡️ Kad Skor Lengkap POA Cawangan Survelan 2026 (18 Indikator PKD • 4 Bidang Utama)")
+    st.caption(
+        "Rujukan rasmi: **Pelan Tindakan 2026 Cawangan Survelan, Bahagian Kesihatan Awam, JKWPKL&P**. "
+        "Indikator wabak & FOMEMA dikira secara automatik daripada fail muat naik, manakala indikator latihan, audit, BLESS, PVDK, DRM & MyHDW boleh dikemas kini terus di skrin."
+    )
+
+    ob_resp = (
+        df_ob_eval[
+            df_ob_eval["Penyakit"].astype(str).str.upper().str.contains("INFLUENZA|ILI|SARI|RSV", na=False)
+        ].copy()
+        if (df_ob_eval is not None and not df_ob_eval.empty)
+        else pd.DataFrame()
+    )
+    n_resp_total = int(len(ob_resp))
+    default_mths_due = int(min(max(pd.Timestamp(eval_date).month - 1, 1), 12))
+
+    poa_state_defaults = {
+        "ps26_surv2_ip_mode": "10 Hari (Ikut Lajur TEMPOH WABAK Influenza 2×5h)",
+        "ps26_show_jkn_ref": False,
+        "ps26_1_1a_bwkk": 1,
+        "ps26_1_2a_bg_skor": 88.0,
+        "ps26_2_1_drm_feb": True,
+        "ps26_2_1_drm_jul": True,
+        "ps26_2_3_myhdw": True,
+        "ps26_2_4_ev_tot": 4,
+        "ps26_2_4_ev_24h": 4,
+        "ps26_3_1_ili_sent": int(round(max(int(max_me_yr), 1) * 15 * 0.92)),
+        "ps26_3_1_ili_exp": int(max(int(max_me_yr), 1) * 15),
+        "ps26_3_2a_ili_aud_n": 1,
+        "ps26_3_2a_ili_aud_skor": 90.0,
+        "ps26_3_2b_ili_taklimat": 1,
+        "ps26_3_5_sent_early": int(np.ceil(n_resp_total * 0.85)) if n_resp_total > 0 else 0,
+        "ps26_3_6_rumor_tot": 3,
+        "ps26_3_6_rumor_act": 3,
+        "ps26_4_1a_bless_tot": 70,
+        "ps26_4_1a_bless_24h": 70,
+        "ps26_4_1b_bless_mth_due": default_mths_due,
+        "ps26_4_1b_bless_mth_sent": default_mths_due,
+        "ps26_4_2_pvdk_new_tot": 0,
+        "ps26_4_2_pvdk_new_25d": 0,
+        "ps26_4_3a_pvdk_2yr_due": 2,
+        "ps26_4_3a_pvdk_2yr_done": 2,
+        "ps26_4_3b_pvdk_prob_tot": 0,
+        "ps26_4_3b_pvdk_prob_done": 0,
+        "ps26_4_4_fom_biweek_due": 26,
+        "ps26_4_4_fom_biweek_sent": int(max(int(max_me_yr) // 2, 1)),
+        "ps26_1_1b_cbrne_jkn": 1,
+        "ps26_1_2b_girn_jkn": 1,
+        "ps26_2_5_edoce_jkn": 1,
+        "ps26_3_2c_sari_pktt": 1,
+        "ps26_3_3_elderly_vax_pct": 90.0,
+    }
+    for k_def, v_def in poa_state_defaults.items():
+        if k_def not in st.session_state:
+            st.session_state[k_def] = v_def
+
+    with st.expander("⚙️ Kemas Kini Input Operasi 18 Indikator POA Survelan 2026 (Klik untuk Ubah Semasa Epid Review)", expanded=False):
+        io_top1, io_top2 = st.columns([1.35, 1.65])
+        with io_top1:
+            up_json = st.file_uploader(
+                "📂 Pulihkan Tetapan Skor Tersimpan (.JSON) (Pilihan):",
+                type=["json"],
+                key="ps26_json_uploader",
+            )
+            if up_json is not None:
+                raw_jb = up_json.getvalue()
+                j_sig = f"{up_json.name}_{len(raw_jb)}_{hash(raw_jb)}"
+                if st.session_state.get("_ps26_loaded_sig") != j_sig:
+                    try:
+                        loaded_cfg = json.loads(raw_jb.decode("utf-8"))
+                        if isinstance(loaded_cfg, dict):
+                            for k_ld, v_ld in loaded_cfg.items():
+                                if k_ld in poa_state_defaults:
+                                    st.session_state[k_ld] = v_ld
+                            st.session_state["_ps26_loaded_sig"] = j_sig
+                            st.success("✅ Tetapan skor POA Survelan berjaya dipulihkan!")
+                    except Exception as err_j:
+                        st.warning(f"Fail JSON tidak sah: {err_j}")
+
+        with io_top2:
+            st.checkbox(
+                "🏛️ Papar juga 5 Indikator Rujukan Peringkat JKN / PKTT (Lengkap 23/23 Slaid POA)",
+                key="ps26_show_jkn_ref",
+            )
+            st.radio(
+                "🦠 Had 2× Tempoh Inkubasi Wabak Respiratori (SURV-2 / Indikator 3.4):",
+                options=[
+                    "10 Hari (Ikut Lajur TEMPOH WABAK Influenza 2×5h)",
+                    "14 Hari (2×7h Jangkitan Respiratori Umum)",
+                ],
+                horizontal=True,
+                key="ps26_surv2_ip_mode",
+            )
+
+        b_tab1, b_tab2, b_tab3, b_tab4 = st.tabs([
+            "🚨 Bidang 1: BWKK & Bilik Gerakan",
+            "📑 Bidang 2: Dokumentasi & Kejadian",
+            "🦠 Bidang 3: Survelan Penyakit (ILI/Respiratori/Rumor)",
+            "✈️ Bidang 4: IHR, BLESS, PVDK & FOMEMA",
+        ])
+
+        with b_tab1:
+            c1a, c1b = st.columns(2)
+            with c1a:
+                st.markdown("**1.1a Latihan / Taklimat Pengurusan BWKK (RAT/RRT/MAT)**")
+                st.number_input("Bil. latihan/taklimat BWKK dilaksanakan di PKD (Sasaran: ≥1/PKD):", min_value=0, step=1, key="ps26_1_1a_bwkk")
+            with c1b:
+                st.markdown("**1.2a Skor Audit Silang Bilik Gerakan Daerah**")
+                st.number_input("Skor Audit Silang Bilik Gerakan PK Cheras (%) (Lulus: ≥80%):", min_value=0.0, max_value=100.0, step=1.0, key="ps26_1_2a_bg_skor")
+            if st.session_state.get("ps26_show_jkn_ref", False):
+                r1a, r1b = st.columns(2)
+                with r1a:
+                    st.number_input("[Rujukan JKN] 1.1b Latihan/Taklimat CBRNE peringkat JKN (Sasaran: 1/JKN):", min_value=0, step=1, key="ps26_1_1b_cbrne_jkn")
+                with r1b:
+                    st.number_input("[Rujukan JKN] 1.2b Latihan Komunikasi GIRN peringkat JKN (Sasaran: 1/JKN):", min_value=0, step=1, key="ps26_1_2b_girn_jkn")
+
+        with b_tab2:
+            c2a, c2b, c2c = st.columns([1.05, 1.05, 1.3])
+            with c2a:
+                st.markdown("**2.1 Kemaskini DRM (2 Kali Setahun)**")
+                st.checkbox("Kemaskini Sesi 1 (Februari) Selesai", key="ps26_2_1_drm_feb")
+                st.checkbox("Kemaskini Sesi 2 (Julai) Selesai", key="ps26_2_1_drm_jul")
+            with c2b:
+                st.markdown("**2.3 Risk & Resource Mapping (MyHDW)**")
+                st.checkbox("Data MyHDW PKD Tahun Semasa Dikemaskini (100%)", key="ps26_2_3_myhdw")
+                if st.session_state.get("ps26_show_jkn_ref", False):
+                    st.number_input("[Rujukan JKN] 2.5 Taklimat Google Form/eDOCE Anggota Baru:", min_value=0, step=1, key="ps26_2_5_edoce_jkn")
+            with c2c:
+                st.markdown("**2.4 Pelaporan Kejadian Kesihatan ≤ 24 Jam (Google Form)**")
+                st.number_input("Jumlah Kejadian Berkaitan Kesihatan Berlaku:", min_value=0, step=1, key="ps26_2_4_ev_tot")
+                st.number_input("Bil. Kejadian Dilaporkan ≤ 24 Jam (Sasaran: 100%):", min_value=0, step=1, key="ps26_2_4_ev_24h")
+            st.caption("ℹ️ *Indikator 2.2 (Laporan Akhir Wabak ≤30 Hari dari Tarikh Tamat Wabak) dikira 100% secara automatik daripada helaian `LAPORAN WABAK`.*")
+
+        with b_tab3:
+            c3a, c3b, c3c = st.columns(3)
+            with c3a:
+                st.markdown("**3.1 Sampel Sentinel ILI KKC (15/Minggu)**")
+                st.number_input("Bil. Sampel ILI Dihantar (Kumulatif):", min_value=0, step=1, key="ps26_3_1_ili_sent")
+                st.number_input("Bil. Sampel Sepatutnya (15 × ME):", min_value=1, step=15, key="ps26_3_1_ili_exp")
+            with c3b:
+                st.markdown("**3.2a & 3.2b Kualiti Lapangan Survelan ILI**")
+                st.number_input("3.2a Bil. Audit ILI di KK Sentinel oleh PKD (Sasaran: ≥1):", min_value=0, step=1, key="ps26_3_2a_ili_aud_n")
+                st.number_input("3.2a Skor Pematuhan Audit ILI (%) (KKM ≥70% | JKN 100%):", min_value=0.0, max_value=100.0, step=1.0, key="ps26_3_2a_ili_aud_skor")
+                st.number_input("3.2b Bil. Taklimat Pengukuhan ILI KK & PKD (Sasaran: ≥1):", min_value=0, step=1, key="ps26_3_2b_ili_taklimat")
+            with c3c:
+                st.markdown("**3.5 Pengesanan Awal Sentinel & 3.6 Survelan Rumor**")
+                st.number_input(
+                    f"3.5 Kluster ILI/SARI Dikesan Awal via Sentinel (Daripada {n_resp_total} Wabak Respiratori):",
+                    min_value=0,
+                    step=1,
+                    key="ps26_3_5_sent_early",
+                )
+                st.number_input("3.6 Jumlah Rumor Disahkan:", min_value=0, step=1, key="ps26_3_6_rumor_tot")
+                st.number_input("3.6 Bil. Rumor Disahkan Diambil Tindakan Serta-Merta (100%):", min_value=0, step=1, key="ps26_3_6_rumor_act")
+            if st.session_state.get("ps26_show_jkn_ref", False):
+                r3a, r3b = st.columns(2)
+                with r3a:
+                    st.number_input("[Rujukan PKTT/JKN] 3.2c Audit SARI di HKL & HTA (Sasaran: ≥1):", min_value=0, step=1, key="ps26_3_2c_sari_pktt")
+                with r3b:
+                    st.number_input("[Rujukan JKN] 3.3 % Institusi Warga Emas Divaksin Tiada Wabak Influenza (≥85%):", min_value=0.0, max_value=100.0, step=1.0, key="ps26_3_3_elderly_vax_pct")
+
+        with b_tab4:
+            c4a, c4b, c4c = st.columns(3)
+            with c4a:
+                st.markdown("**4.1a & 4.1b Sistem BLESS (Mayat/Tisu/Organisma)**")
+                st.number_input("4.1a Jumlah Permohonan BLESS:", min_value=0, step=1, key="ps26_4_1a_bless_tot")
+                st.number_input("4.1a Permohonan BLESS Diproses ≤ 24 Jam (100%):", min_value=0, step=1, key="ps26_4_1a_bless_24h")
+                st.number_input("4.1b Bil. Bulan Laporan BLESS Perlu Dihantar (Setahun = 12):", min_value=1, max_value=12, step=1, key="ps26_4_1b_bless_mth_due")
+                st.number_input("4.1b Bil. Laporan Bulanan BLESS Dihantar ≤ 10hb:", min_value=0, step=1, key="ps26_4_1b_bless_mth_sent")
+            with c4b:
+                st.markdown("**4.2, 4.3a & 4.3b Penyeliaan PVDK (Demam Kuning)**")
+                st.number_input("4.2 Bil. Permohonan Baharu PVDK:", min_value=0, step=1, key="ps26_4_2_pvdk_new_tot")
+                st.number_input("4.2 Lawatan Penilaian PVDK Baharu ≤ 25 Hari:", min_value=0, step=1, key="ps26_4_2_pvdk_new_25d")
+                st.number_input("4.3a PVDK Diiktiraf Perlu Diselia Tahun Ini (Setiap 2 Thn):", min_value=0, step=1, key="ps26_4_3a_pvdk_2yr_due")
+                st.number_input("4.3a PVDK Diiktiraf Telah Diselia (100%):", min_value=0, step=1, key="ps26_4_3a_pvdk_2yr_done")
+                st.number_input("4.3b Bil. PVDK Bermasalah Perlu Diselia Tahunan:", min_value=0, step=1, key="ps26_4_3b_pvdk_prob_tot")
+                st.number_input("4.3b PVDK Bermasalah Telah Diselia (100%):", min_value=0, step=1, key="ps26_4_3b_pvdk_prob_done")
+            with c4c:
+                st.markdown("**4.4 Penghantaran Dwimingguan Linelisting FOMEMA**")
+                st.number_input("Penyebut Penghantaran Dwimingguan (POA = 26/tahun):", min_value=1, max_value=26, step=1, key="ps26_4_4_fom_biweek_due")
+                st.number_input("Bil. Linelisting FOMEMA Dihantar ke Bilik Gerakan (≥80%):", min_value=0, step=1, key="ps26_4_4_fom_biweek_sent")
+
+        export_cfg = {k_s: st.session_state.get(k_s) for k_s in poa_state_defaults}
+        st.download_button(
+            "💾 Simpan Tetapan Input POA Survelan Semasa (.JSON — Boleh Dimuat Naik Semula)",
+            data=json.dumps(export_cfg, ensure_ascii=False, indent=2).encode("utf-8"),
+            file_name=f"Tetapan_POA_Survelan_PKC_{curr_yr}.json",
+            mime="application/json",
+            key="dl_ps26_json_cfg",
+            use_container_width=True,
+        )
+
+    # --- KIRA KESEMUA 18 INDIKATOR PKD (+ 5 RUJUKAN JKN/PKTT JIKA DIAKTIFKAN) ---
+    ip_cutoff_days = 10 if "10 Hari" in str(st.session_state.get("ps26_surv2_ip_mode", "10 Hari")) else 14
+    if not ob_resp.empty:
+        r_ons = pd.to_datetime(ob_resp["Tkh_Onset_Akhir"], errors="coerce").fillna(pd.to_datetime(ob_resp["Tkh_Kejadian"], errors="coerce"))
+        r_tmt = pd.to_datetime(ob_resp["Tkh_Tamat"], errors="coerce")
+        r_dur = (r_tmt.dt.normalize() - r_ons.dt.normalize()).dt.days
+        n_resp_ok = int(((ob_resp["Status_Wabak"] == "TAMAT") & r_dur.notna() & (r_dur <= ip_cutoff_days)).sum())
+    else:
+        n_resp_ok = 0
+
+    sc_rows = []
+
+    def _add_ind(kod, bidang, indikator, sumber_mod, num_str, pct_val, sasaran_pkd, sasaran_kkm_str, is_met, t_jawab="PKD / JKN", is_pkd=True):
+        sc_rows.append({
+            "Kod": kod,
+            "Bidang Utama": bidang,
+            "Indikator POA Survelan 2026": indikator,
+            "Sumber Data": sumber_mod,
+            "Kiraan (Num/Den)": num_str,
+            "Pencapaian (%)": round(float(pct_val), 1),
+            "Sasaran PKD/JKN": sasaran_pkd,
+            "Sasaran KKM": sasaran_kkm_str,
+            "T/Jawab": t_jawab,
+            "Status POA": "TERCAPAI" if is_met else "TIDAK TERCAPAI",
+            "_is_pkd": is_pkd,
+        })
+
+    # BIDANG 1: BWKK & BILIK GERAKAN
+    n_bwkk = int(st.session_state.get("ps26_1_1a_bwkk", 1))
+    _add_ind("1.1a", "Bidang 1: BWKK & Bilik Gerakan", "Latihan/taklimat gerak balas BWKK (RAT/RRT/MAT)", "Input PKD", f"{n_bwkk}/1 latihan", min(n_bwkk * 100.0, 100.0), "1 / PKD (100%)", "-", n_bwkk >= 1, "PKD / JKN", True)
+
+    bg_skor = float(st.session_state.get("ps26_1_2a_bg_skor", 88.0))
+    _add_ind("1.2a", "Bidang 1: BWKK & Bilik Gerakan", "Bilik Gerakan Daerah mencapai skor audit silang ≥ 80%", "Audit PKD", f"Skor {bg_skor:.1f}%", bg_skor, "100% PKD ≥80%", "90% PKD ≥80%", bg_skor >= 80.0, "PKD / JKN", True)
+
+    if st.session_state.get("ps26_show_jkn_ref", False):
+        n_cbrne = int(st.session_state.get("ps26_1_1b_cbrne_jkn", 1))
+        _add_ind("1.1b", "Bidang 1: BWKK & Bilik Gerakan", "[Rujukan JKN] Latihan/taklimat kesedaran CBRNE", "Rujukan JKN", f"{n_cbrne}/1 latihan", min(n_cbrne * 100.0, 100.0), "1 / JKN", "-", n_cbrne >= 1, "JKN", False)
+        n_girn = int(st.session_state.get("ps26_1_2b_girn_jkn", 1))
+        _add_ind("1.2b", "Bidang 1: BWKK & Bilik Gerakan", "[Rujukan JKN] Latihan penggunaan komunikasi GIRN", "Rujukan JKN", f"{n_girn}/1 latihan", min(n_girn * 100.0, 100.0), "1 / JKN", "-", n_girn >= 1, "JKN", False)
+
+    # BIDANG 2: DOKUMENTASI & PELAPORAN KEJADIAN
+    drm_cnt = int(bool(st.session_state.get("ps26_2_1_drm_feb", True))) + int(bool(st.session_state.get("ps26_2_1_drm_jul", True)))
+    _add_ind("2.1", "Bidang 2: Dokumentasi & Pelaporan", "Kemaskini data DRM 2 kali setahun (Feb & Julai)", "Input PKD", f"{drm_cnt}/2 sesi", (drm_cnt / 2.0) * 100.0, "100% (2/2)", "100% (2/2)", drm_cnt >= 2, "PKD / JKN", True)
+
+    num_30 = int(lap_meta.get("patuh_30d_num", 0))
+    den_30 = int(lap_meta.get("tamat_den", 0))
+    pct_30 = float(lap_meta.get("pct_30d", 100.0)) if den_30 > 0 else 100.0
+    _add_ind("2.2", "Bidang 2: Dokumentasi & Pelaporan", "Laporan Akhir Wabak dihantar ke CPRC KKM ≤ 30 hari dari Tamat", "Automatik (Excel)", f"{num_30}/{den_30} wabak", pct_30, "95.0%", "85.0%", (den_30 == 0 or pct_30 >= 95.0), "PKD", True)
+
+    myhdw_ok = bool(st.session_state.get("ps26_2_3_myhdw", True))
+    _add_ind("2.3", "Bidang 2: Dokumentasi & Pelaporan", "Kemaskini Risk & Resource Mapping di MyHDW tahun semasa", "Input PKD", "1/1 selesai" if myhdw_ok else "0/1 belum", 100.0 if myhdw_ok else 0.0, "100%", "100%", myhdw_ok, "PKD / JKN", True)
+
+    ev_t = int(st.session_state.get("ps26_2_4_ev_tot", 4))
+    ev_ok = min(int(st.session_state.get("ps26_2_4_ev_24h", 4)), ev_t)
+    ev_pct = (ev_ok / ev_t) * 100.0 if ev_t > 0 else 100.0
+    _add_ind("2.4", "Bidang 2: Dokumentasi & Pelaporan", "Kejadian berkaitan kesihatan dilapor ≤ 24 jam (Google Form)", "Input PKD", f"{ev_ok}/{ev_t} kejadian", ev_pct, "100%", "-", ev_pct >= 100.0, "PKD / JKN", True)
+
+    if st.session_state.get("ps26_show_jkn_ref", False):
+        n_edoce = int(st.session_state.get("ps26_2_5_edoce_jkn", 1))
+        _add_ind("2.5", "Bidang 2: Dokumentasi & Pelaporan", "[Rujukan JKN] Taklimat sistem pelaporan wabak (Google Form/eDOCE)", "Rujukan JKN", f"{n_edoce}/1 taklimat", min(n_edoce * 100.0, 100.0), "1 / JKN", "-", n_edoce >= 1, "JKN", False)
+
+    # BIDANG 3: SURVELAN PENYAKIT
+    ili_s = int(st.session_state.get("ps26_3_1_ili_sent", 0))
+    ili_e = max(int(st.session_state.get("ps26_3_1_ili_exp", 15)), 1)
+    ili_p = min((ili_s / ili_e) * 100.0, 100.0)
+    _add_ind("3.1", "Bidang 3: Survelan Penyakit", "Klinik Sentinel ILI menghantar 15 sampel ILI setiap minggu", "Log Sentinel", f"{ili_s}/{ili_e} sampel", ili_p, "90.0%", "80.0%", ili_p >= 90.0, "PKD / JKN", True)
+
+    ili_aud_n = int(st.session_state.get("ps26_3_2a_ili_aud_n", 1))
+    ili_aud_sk = float(st.session_state.get("ps26_3_2a_ili_aud_skor", 90.0))
+    _add_ind("3.2a", "Bidang 3: Survelan Penyakit", "Audit Survelan ILI dijalankan di KK Sentinel oleh PKD (≥1/PKD)", "Audit PKD", f"{ili_aud_n}/1 audit ({ili_aud_sk:.0f}%)", ili_aud_sk if ili_aud_n >= 1 else 0.0, "1/PKD (100%)", "≥70.0%", (ili_aud_n >= 1 and ili_aud_sk >= 70.0), "PKD / JKN", True)
+
+    ili_tak = int(st.session_state.get("ps26_3_2b_ili_taklimat", 1))
+    _add_ind("3.2b", "Bidang 3: Survelan Penyakit", "Taklimat pengukuhan Survelan ILI peringkat KK & PKD", "Input PKD", f"{ili_tak}/1 taklimat", min(ili_tak * 100.0, 100.0), "1 / PKD", "1 / PKD", ili_tak >= 1, "PKD / JKN", True)
+
+    if st.session_state.get("ps26_show_jkn_ref", False):
+        n_sari = int(st.session_state.get("ps26_3_2c_sari_pktt", 1))
+        _add_ind("3.2c", "Bidang 3: Survelan Penyakit", "[Rujukan PKTT/JKN] Audit SARI di Hospital Sentinel (HKL & HTA)", "Rujukan PKTT/JKN", f"{n_sari}/1 audit", min(n_sari * 100.0, 100.0), "1 / PKTT & JKN", "1 / PKTT", n_sari >= 1, "PKTT / JKN", False)
+        eld_pct = float(st.session_state.get("ps26_3_3_elderly_vax_pct", 90.0))
+        _add_ind("3.3", "Bidang 3: Survelan Penyakit", "[Rujukan JKN] % Institusi warga emas divaksin tiada wabak influenza", "Rujukan JKN", f"{eld_pct:.1f}%", eld_pct, "≥85.0%", "≥85.0%", eld_pct >= 85.0, "JKN", False)
+
+    resp_pct = (n_resp_ok / n_resp_total) * 100.0 if n_resp_total > 0 else 100.0
+    _add_ind("3.4", "Bidang 3: Survelan Penyakit", f"Wabak Jangkitan Respiratori terkawal ≤ 2× inkubasi (≤{ip_cutoff_days}h)", "Automatik (Excel)", f"{n_resp_ok}/{n_resp_total} wabak", resp_pct, "90.0%", "90.0%", (n_resp_total == 0 or resp_pct >= 90.0), "PKD", True)
+
+    sent_early = min(int(st.session_state.get("ps26_3_5_sent_early", 0)), max(n_resp_total, 0))
+    sent_e_pct = (sent_early / n_resp_total) * 100.0 if n_resp_total > 0 else 100.0
+    _add_ind("3.5", "Bidang 3: Survelan Penyakit", "Kluster ILI/SARI dikesan awal melalui Sentinel Surveillance", "Hibrid (Excel+PKD)", f"{sent_early}/{n_resp_total} kluster", sent_e_pct, "80.0%", "80.0%", (n_resp_total == 0 or sent_e_pct >= 80.0), "PKD", True)
+
+    rm_t = int(st.session_state.get("ps26_3_6_rumor_tot", 3))
+    rm_ok = min(int(st.session_state.get("ps26_3_6_rumor_act", 3)), rm_t)
+    rm_pct = (rm_ok / rm_t) * 100.0 if rm_t > 0 else 100.0
+    _add_ind("3.6", "Bidang 3: Survelan Penyakit", "Semua rumor disahkan diambil tindakan kesihatan awam serta-merta", "Input PKD", f"{rm_ok}/{rm_t} rumor", rm_pct, "100%", "100%", rm_pct >= 100.0, "PKD / JKN", True)
+
+    # BIDANG 4: PERATURAN KESIHATAN ANTARABANGSA (IHR) & KESIHATAN PENGEMBARAAN
+    bl_t = int(st.session_state.get("ps26_4_1a_bless_tot", 70))
+    bl_ok = min(int(st.session_state.get("ps26_4_1a_bless_24h", 70)), bl_t)
+    bl_pct = (bl_ok / bl_t) * 100.0 if bl_t > 0 else 100.0
+    _add_ind("4.1a", "Bidang 4: IHR & Pengembaraan", "Permohonan BLESS (mayat/tisu/organisma) diproses ≤ 24 jam", "Sistem BLESS", f"{bl_ok}/{bl_t} permit", bl_pct, "100%", "100%", bl_pct >= 100.0, "PKD / JKN", True)
+
+    bl_m_d = max(int(st.session_state.get("ps26_4_1b_bless_mth_due", 11)), 1)
+    bl_m_s = min(int(st.session_state.get("ps26_4_1b_bless_mth_sent", 11)), bl_m_d)
+    bl_m_pct = (bl_m_s / bl_m_d) * 100.0
+    _add_ind("4.1b", "Bidang 4: IHR & Pengembaraan", "Laporan bulanan BLESS dihantar ≤ 10hb setiap bulan (12/tahun)", "Log BLESS", f"{bl_m_s}/{bl_m_d} bulan", bl_m_pct, "100% (12/thn)", "12 laporan/thn", bl_m_s >= bl_m_d, "PKD", True)
+
+    pv_nt = int(st.session_state.get("ps26_4_2_pvdk_new_tot", 0))
+    pv_nok = min(int(st.session_state.get("ps26_4_2_pvdk_new_25d", 0)), pv_nt)
+    pv_npct = (pv_nok / pv_nt) * 100.0 if pv_nt > 0 else 100.0
+    _add_ind("4.2", "Bidang 4: IHR & Pengembaraan", "Lawatan penilaian permohonan baharu PVDK ≤ 25 hari", "Audit PVDK", f"{pv_nok}/{pv_nt} permohonan" if pv_nt > 0 else "Tiada permohonan (Patuh)", pv_npct, "90.0%", "100%", (pv_nt == 0 or pv_npct >= 90.0), "PKD / JKN", True)
+
+    pv_2t = int(st.session_state.get("ps26_4_3a_pvdk_2yr_due", 2))
+    pv_2d = min(int(st.session_state.get("ps26_4_3a_pvdk_2yr_done", 2)), pv_2t)
+    pv_2pct = (pv_2d / pv_2t) * 100.0 if pv_2t > 0 else 100.0
+    _add_ind("4.3a", "Bidang 4: IHR & Pengembaraan", "Penyeliaan fasiliti PVDK diiktiraf (jadual setiap 2 tahun)", "Audit PVDK", f"{pv_2d}/{pv_2t} fasiliti", pv_2pct, "100%", "100%", pv_2pct >= 100.0, "PKD / JKN", True)
+
+    pv_pt = int(st.session_state.get("ps26_4_3b_pvdk_prob_tot", 0))
+    pv_pd = min(int(st.session_state.get("ps26_4_3b_pvdk_prob_done", 0)), pv_pt)
+    pv_ppct = (pv_pd / pv_pt) * 100.0 if pv_pt > 0 else 100.0
+    _add_ind("4.3b", "Bidang 4: IHR & Pengembaraan", "Penyeliaan tahunan fasiliti PVDK bermasalah", "Audit PVDK", f"{pv_pd}/{pv_pt} fasiliti" if pv_pt > 0 else "Tiada bermasalah (Patuh)", pv_ppct, "100%", "100%", pv_ppct >= 100.0, "PKD / JKN", True)
+
+    fom_d = max(int(st.session_state.get("ps26_4_4_fom_biweek_due", 26)), 1)
+    fom_s = min(int(st.session_state.get("ps26_4_4_fom_biweek_sent", 20)), fom_d)
+    fom_pct = (fom_s / fom_d) * 100.0
+    _add_ind("4.4", "Bidang 4: IHR & Pengembaraan", "Linelisting dwimingguan klinik gagal notifikasi FOMEMA ke Bilik Gerakan", "ENOTIS + Log PKD", f"{fom_s}/{fom_d} penghantaran", fom_pct, "80.0% (/26)", "-", fom_pct >= 80.0, "PKD / JKN", True)
+
+    df_sc_all = pd.DataFrame(sc_rows)
+    df_sc_pkd = df_sc_all[df_sc_all["_is_pkd"]].copy()
+
+    n_pkd_tot = len(df_sc_pkd)
+    n_pkd_met = int((df_sc_pkd["Status POA"] == "TERCAPAI").sum())
+    pct_pkd_overall = (n_pkd_met / max(n_pkd_tot, 1)) * 100.0
+
+    # --- 4 KAD RINGKASAN PENCAPAIAN MENGIKUT 4 BIDANG UTAMA ---
+    b1_df = df_sc_pkd[df_sc_pkd["Bidang Utama"].str.startswith("Bidang 1")]
+    b2_df = df_sc_pkd[df_sc_pkd["Bidang Utama"].str.startswith("Bidang 2")]
+    b3_df = df_sc_pkd[df_sc_pkd["Bidang Utama"].str.startswith("Bidang 3")]
+    b4_df = df_sc_pkd[df_sc_pkd["Bidang Utama"].str.startswith("Bidang 4")]
+
+    sk1, sk2, sk3, sk4 = st.columns(4)
+    for col_w, b_sub, b_lbl, b_desc in [
+        (sk1, b1_df, "Bidang 1: BWKK & Bilik Gerakan", "Latihan gerak balas RAT/RRT/MAT & skor audit silang Bilik Gerakan Daerah ≥80%."),
+        (sk2, b2_df, "Bidang 2: Dokumentasi & Wabak", "Kemaskini DRM (Feb & Jul), Laporan Akhir ≤30h Tamat, MyHDW & Kejadian ≤24j."),
+        (sk3, b3_df, "Bidang 3: Survelan Penyakit", "Sampel Sentinel ILI 15/minggu, Audit/Taklimat ILI, Wabak Respiratori ≤2×IP & Rumor."),
+        (sk4, b4_df, "Bidang 4: IHR, BLESS, PVDK & FOMEMA", "Permit BLESS ≤24j, Laporan Bulanan ≤10hb, Penyeliaan PVDK & Linelisting FOMEMA."),
+    ]:
+        m_cnt = int((b_sub["Status POA"] == "TERCAPAI").sum())
+        t_cnt = len(b_sub)
+        p_b = (m_cnt / max(t_cnt, 1)) * 100.0
+        with col_w:
+            st.markdown(
+                build_glass_kpi_html(
+                    b_lbl,
+                    f"{m_cnt}/{t_cnt}",
+                    f"Kadar Pencapaian: <b>{p_b:.0f}%</b>",
+                    f"🛡️ {b_lbl}",
+                    b_desc,
+                    "(Bil. Indikator PKD Tercapai ÷ Jumlah Indikator Bidang) × 100%",
+                    f"<b>{m_cnt} daripada {t_cnt}</b> indikator PKD mencapai sasaran POA 2026.",
+                    accent_color="#059669" if m_cnt == t_cnt else "#dc2626",
+                ),
+                unsafe_allow_html=True,
+            )
+
+    disp_cols_sc = [
+        "Kod", "Bidang Utama", "Indikator POA Survelan 2026", "Sumber Data",
+        "Kiraan (Num/Den)", "Pencapaian (%)", "Sasaran PKD/JKN", "Sasaran KKM", "T/Jawab", "Status POA",
+    ]
+    sc_badges = {
+        "Status POA": {
+            "TERCAPAI": ("#dcfce7", "#166534"),
+            "TIDAK TERCAPAI": ("#fee2e2", "#991b1b"),
+        }
+    }
+
+    fig_ps = go.Figure()
+    fig_ps.add_trace(go.Bar(
+        x=df_sc_all["Kod"],
+        y=df_sc_all["Pencapaian (%)"],
+        name="Pencapaian Semasa (%)",
+        marker_color=["#10b981" if s == "TERCAPAI" else "#ef4444" for s in df_sc_all["Status POA"]],
+        text=df_sc_all["Pencapaian (%)"].apply(lambda v: f"{v:.0f}%"),
+        textposition="outside",
+        hovertext=df_sc_all["Indikator POA Survelan 2026"],
+    ))
+    fig_ps.update_yaxes(range=[0, 115], title="Pencapaian (%)")
+    fig_ps.update_xaxes(title="Kod Indikator POA Cawangan Survelan 2026")
+    fig_ps.update_layout(
+        height=310,
+        margin=dict(t=18, b=10, l=10, r=10),
+        paper_bgcolor="rgba(255,255,255,0.75)",
+        plot_bgcolor="rgba(255,255,255,0.55)",
+    )
+    st.plotly_chart(fig_ps, use_container_width=True, key="ps26_master_bar_chart")
+
+    st.markdown(
+        build_ai_hover_card_html(
+            "ps26_master_tbl_card",
+            f"📋 Jadual Induk Pencapaian POA Cawangan Survelan 2026 — PKD Tercapai: {n_pkd_met}/{n_pkd_tot} ({pct_pkd_overall:.1f}%)",
+            df_to_styled_html_table(df_sc_all[disp_cols_sc], badge_cols=sc_badges),
+            "📋 Kad Skor Penuh 4 Bidang Utama POA Cawangan Survelan 2026",
+            "Menyatukan indikator automatik daripada buku kerja Wabak/ENOTIS bersama indikator operasi PKD (Sentinel ILI, BLESS, DRM, MyHDW, PVDK, Rumor & BWKK).",
+            "Status POA dinilai mengikut Sasaran PKD/JKN pada Pelan Tindakan 2026 JKWPKL&P",
+            f"<b>Pencapaian Keseluruhan PK Cheras:</b> <b>{n_pkd_met}/{n_pkd_tot} indikator ({pct_pkd_overall:.1f}%)</b> mencapai sasaran.",
+        ),
+        unsafe_allow_html=True,
+    )
+
+    dl_sc1, dl_sc2 = st.columns([1.6, 1.0])
+    with dl_sc1:
+        st.download_button(
+            "📥 Muat Turun Laporan Lengkap POA Cawangan Survelan 2026 (.CSV Rasmi)",
+            data=df_to_excel_safe_csv_bytes(df_sc_all[disp_cols_sc]),
+            file_name=f"Laporan_Lengkap_POA_Cawangan_Survelan_PKC_{curr_yr}.csv",
+            mime="text/csv",
+            key="dl_ps26_master_csv",
+            use_container_width=True,
+        )
+    with dl_sc2:
+        if st.button("🖨️ Cetak Kad Skor POA Survelan (PDF)", key="btn_print_ps26_pdf", use_container_width=True):
+            components.html("<script>window.parent.print();</script>", height=0)
+
+    # --- AUDIT AUTOMATIK & EKSPORT LINELISTING DWIMINGGUAN KLINIK SARINGAN FOMEMA (INDIKATOR 4.4) ---
+    with st.expander("🏥 Perincian Automatik Indikator 4.4: Audit Klinik Saringan FOMEMA & Muat Turun Linelisting Dwimingguan (ENOTIS)", expanded=False):
+        df_fom_fac, df_fom_det, fom_meta = compute_fomema_clinic_audit(df_all_cases, curr_yr, privacy_on=privacy_on)
+        if fom_meta["total_fomema"] > 0:
+            st.caption(
+                f"Dikesan secara automatik daripada fail ENOTIS (`FOMEMA = Ada`): **{fom_meta['total_fomema']} kes saringan FOMEMA** "
+                f"melibatkan **{fom_meta['n_clinics']} klinik/fasiliti** (**{fom_meta['late_24h']} kes lewat >24 jam**, **{fom_meta['late_7d']} kes lewat >7 hari**). "
+                f"Rekod penghantaran dwimingguan ke Bilik Gerakan semasa: **{fom_s}/{fom_d} ({fom_pct:.1f}%)** [Sasaran JKN: ≥80%]."
+            )
+            fc_a, fc_b = st.columns([1.0, 1.35])
+            with fc_a:
+                st.dataframe(df_fom_fac, use_container_width=True, hide_index=True, height=230)
+            with fc_b:
+                st.dataframe(df_fom_det, use_container_width=True, hide_index=True, height=230)
+            st.download_button(
+                "📥 Muat Turun Linelisting Dwimingguan Klinik Saringan FOMEMA (.CSV Bilik Gerakan)",
+                data=df_to_excel_safe_csv_bytes(df_fom_det),
+                file_name=f"Linelisting_FOMEMA_Bilik_Gerakan_{curr_yr}.csv",
+                mime="text/csv",
+                key="dl_fomema_poa_csv",
+                use_container_width=True,
+            )
+        else:
+            st.info("Tiada rekod bertanda `FOMEMA = Ada` ditemui dalam fail ENOTIS semasa.")
+
+
 def extract_premise_or_locality(lok_val, addr_val, work_val=""):
     lok_s = str(lok_val or "").strip()
     if lok_s and lok_s.upper() not in {"NAN", "TIADA", "CHERAS", "WP KUALA LUMPUR", "WILAYAH PERSEKUTUAN"}:
@@ -4013,6 +4465,7 @@ def compute_poa_cdc_summary(df_sub, df_ob_sub=None, privacy_on=True, eval_date=N
         )
 
         # 10. POA Survelan 2026 (Bidang 3, Isu 4 — SURV-2): Wabak Jangkitan Respiratori Dikawal <= 2 Tempoh Inkubasi (Sasaran 90%)
+        surv2_ip_lim = 10 if "10 Hari" in str(st.session_state.get("ps26_surv2_ip_mode", "10 Hari")) else 14
         ob_resp = df_ob_sub[
             df_ob_sub["Penyakit"].astype(str).str.upper().str.contains("INFLUENZA|ILI|SARI|RSV", na=False)
         ].copy()
@@ -4020,7 +4473,7 @@ def compute_poa_cdc_summary(df_sub, df_ob_sub=None, privacy_on=True, eval_date=N
             r_ons = pd.to_datetime(ob_resp["Tkh_Onset_Akhir"], errors="coerce").fillna(pd.to_datetime(ob_resp["Tkh_Kejadian"], errors="coerce"))
             r_tmt = pd.to_datetime(ob_resp["Tkh_Tamat"], errors="coerce")
             r_dur_ctrl = (r_tmt.dt.normalize() - r_ons.dt.normalize()).dt.days
-            ok_resp = (ob_resp["Status_Wabak"] == "TAMAT") & r_dur_ctrl.notna() & (r_dur_ctrl <= 14)
+            ok_resp = (ob_resp["Status_Wabak"] == "TAMAT") & r_dur_ctrl.notna() & (r_dur_ctrl <= surv2_ip_lim)
             num_resp = int(ok_resp.sum())
             resp_bad_raw = ob_resp[~ok_resp].copy()
             if not resp_bad_raw.empty:
@@ -4036,7 +4489,7 @@ def compute_poa_cdc_summary(df_sub, df_ob_sub=None, privacy_on=True, eval_date=N
                     "Onset Terakhir": [fmt_date_short(d) for d in rb_ons],
                     "Tarikh Tamat Wabak": [fmt_date_short(d) for d in rb_tmt],
                     "Tempoh (Hari)": rb_days.values,
-                    "Had Sasaran POA": ["≤ 14 Hari (2× Tempoh Inkubasi)"] * len(resp_bad_raw),
+                    "Had Sasaran POA": [f"≤ {surv2_ip_lim} Hari (2× Tempoh Inkubasi)"] * len(resp_bad_raw),
                     "Pegawai Penyiasat (IO)": resp_bad_raw["Pegawai_Penyiasat"].astype(str).values,
                 })
             else:
@@ -4044,12 +4497,12 @@ def compute_poa_cdc_summary(df_sub, df_ob_sub=None, privacy_on=True, eval_date=N
             rows.append(
                 make_poa_row(
                     "SURV-2",
-                    "Wabak Respiratori (ILI/Influenza) Terkawal ≤ 2× Inkubasi",
+                    f"Wabak Respiratori (ILI/Influenza) Terkawal ≤ 2× Inkubasi (≤{surv2_ip_lim}h)",
                     num_resp,
                     len(ob_resp),
                     90.0,
                     bad_resp,
-                    "Bilangan wabak jangkitan respiratori (ILI/SARI/Influenza) dikawal & tamat dalam tempoh ≤ 2× kitaran inkubasi (Sasaran PKD & KKM: 90%)",
+                    f"Bilangan wabak jangkitan respiratori (ILI/SARI/Influenza) dikawal & tamat dalam tempoh ≤ {surv2_ip_lim} hari (2× kitaran inkubasi; Sasaran PKD & KKM: 90%)",
                 )
             )
 
@@ -6579,58 +7032,16 @@ if uploaded_files or base_enotis or base_local:
                 else:
                     st.info("Muat naik buku kerja tempatan CDC & Survelan (helaian LAPORAN WABAK) untuk memantau prestasi laporan akhir.")
 
-                # --- PEMANTAUAN 4 BIDANG UTAMA POA CAWANGAN SURVELAN 2026 (SENTINEL ILI, BLESS, KEJADIAN/RUMOR & FOMEMA) ---
-                with st.expander("🛡️ Pemantauan Lengkap 4 Bidang Utama POA Cawangan Survelan 2026 (Sentinel ILI 15/Minggu, BLESS ≤24j, Rumor/Kejadian ≤24j & Audit FOMEMA)"):
-                    st.caption("Rujukan rasmi: **Pelan Tindakan 2026 Cawangan Survelan, Bahagian Kesihatan Awam, JKWPKL&P** (Bidang 1 hingga Bidang 4).")
-
-                    op_c1, op_c2, op_c3 = st.columns(3)
-                    default_ili_target = int(max_me_yr * 15)
-                    default_ili_sent = int(round(default_ili_target * 0.99))
-                    with op_c1:
-                        st.markdown("**🧪 Bidang 3 (Isu 1): Sampel Sentinel ILI KKC (15/Minggu)**")
-                        ili_sent = st.number_input("Bil. Sampel ILI Dihantar (Kumulatif):", min_value=0, value=default_ili_sent, step=1, key="poa_ili_sent_num")
-                        ili_exp = st.number_input(f"Sasaran Sepatutnya (15 × {max_me_yr} ME):", min_value=1, value=max(default_ili_target, 15), step=15, key="poa_ili_exp_den")
-                        ili_pct = (ili_sent / max(ili_exp, 1)) * 100.0
-                        st.metric("Pencapaian Sentinel ILI", f"{ili_pct:.1f}%", f"Sasaran PKD/JKN: 90% | KKM: 80% ({'TERCAPAI' if ili_pct >= 90 else 'PERLU TINDAKAN'})")
-
-                    with op_c2:
-                        st.markdown("**⚰️ Bidang 4 (Isu 1): Permit Sistem BLESS ≤ 24 Jam**")
-                        bless_tot = st.number_input("Jumlah Permohonan BLESS (Mayat/Tisu/Organisma):", min_value=0, value=70, step=1, key="poa_bless_den")
-                        bless_24 = st.number_input("Diproses ≤ 24 Jam oleh PKD:", min_value=0, max_value=max(bless_tot, 0), value=70, step=1, key="poa_bless_num")
-                        bless_pct = (bless_24 / max(bless_tot, 1)) * 100.0 if bless_tot > 0 else 100.0
-                        st.metric("Pematuhan BLESS ≤24 Jam", f"{bless_pct:.1f}%", f"Sasaran JKN/KKM: 100% ({bless_24}/{bless_tot})")
-
-                    with op_c3:
-                        st.markdown("**📢 Bidang 2 & 3: Pelaporan Kejadian ≤24j & Rumor Disahkan**")
-                        ev_tot = st.number_input("Jumlah Kejadian Kesihatan / Rumor Disahkan:", min_value=0, value=4, step=1, key="poa_ev_den")
-                        ev_24 = st.number_input("Dilapor Google Form / Tindakan ≤ 24 Jam:", min_value=0, max_value=max(ev_tot, 0), value=4, step=1, key="poa_ev_num")
-                        ev_pct = (ev_24 / max(ev_tot, 1)) * 100.0 if ev_tot > 0 else 100.0
-                        st.metric("Pelaporan Kejadian & Rumor ≤24j", f"{ev_pct:.1f}%", f"Sasaran JKN/KKM: 100% ({ev_24}/{ev_tot})")
-
-                    st.markdown("---")
-                    st.markdown("**🏥 Bidang 4 (Isu 4): Pemantauan & Linelisting Dwimingguan Klinik Saringan FOMEMA (ENOTIS)**")
-                    df_fom_fac, df_fom_det, fom_meta = compute_fomema_clinic_audit(df_all_cases, curr_yr, privacy_on=privacy_on)
-                    if fom_meta["total_fomema"] > 0:
-                        st.caption(
-                            f"Dikesan secara automatik daripada fail ENOTIS (`FOMEMA = Ada`): **{fom_meta['total_fomema']} kes saringan FOMEMA** "
-                            f"melibatkan **{fom_meta['n_clinics']} klinik/fasiliti** (**{fom_meta['late_24h']} kes lewat >24 jam**, **{fom_meta['late_7d']} kes lewat >7 hari**). "
-                            "Muat turun linelisting di bawah untuk penghantaran dwimingguan ke Bilik Gerakan Daerah (Sasaran POA: ≥80% / 26 penghantaran setahun)."
-                        )
-                        fc_a, fc_b = st.columns([1.0, 1.35])
-                        with fc_a:
-                            st.dataframe(df_fom_fac, use_container_width=True, hide_index=True, height=230)
-                        with fc_b:
-                            st.dataframe(df_fom_det, use_container_width=True, hide_index=True, height=230)
-                        st.download_button(
-                            "📥 Muat Turun Linelisting Dwimingguan Klinik Saringan FOMEMA (.CSV Bilik Gerakan)",
-                            data=df_to_excel_safe_csv_bytes(df_fom_det),
-                            file_name=f"Linelisting_FOMEMA_Bilik_Gerakan_{curr_yr}.csv",
-                            mime="text/csv",
-                            key="dl_fomema_poa_csv",
-                            use_container_width=True,
-                        )
-                    else:
-                        st.info("Tiada rekod bertanda `FOMEMA = Ada` ditemui dalam fail ENOTIS semasa.")
+                # --- KAD SKOR INTERAKTIF LENGKAP 18 INDIKATOR POA CAWANGAN SURVELAN 2026 ---
+                render_poa_cawangan_survelan_2026_scorecard(
+                    df_all_cases=df_all_cases,
+                    df_ob_eval=df_ob_eval,
+                    lap_meta=lap_meta,
+                    curr_yr=curr_yr,
+                    max_me_yr=max_me_yr,
+                    eval_date=pd.Timestamp(lap_eval_dt),
+                    privacy_on=privacy_on,
+                )
 
             with ai_t3:
                 qb1, qb2, qb3 = st.columns(3)
