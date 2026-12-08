@@ -1862,6 +1862,1360 @@ def compute_fomema_clinic_audit(df_all_cases, target_yr, privacy_on=True):
     return fac_grp, df_det, meta_f
 
 
+
+SENTINEL_PKC_LANDMARKS = [
+    "BANDAR SRI PERMAISURI", "SRI PERMAISURI", "SRI PENARA", "CEMARA", "CENDANA", "BAYU TASIK",
+    "SUASANA LUMAYAN", "M VERTICA", "M-VERTICA", "SUNWAY VELOCITY", "V RESIDENCE", "WARISAN CITYVIEW",
+    "TAMAN MALURI", "MALURI", "TAMAN MIHARJA", "MIHARJA", "TAMAN SHAMELIN", "SHAMELIN",
+    "PUDU ULU", "PUDU IMPIAN", "D'ALAMANDA", "TAMAN PERTAMA", "TAMAN KOBENA", "TAMAN TENAGA",
+    "TAMAN IKAN EMAS", "SRI SABAH", "SRI PULAU PINANG", "SRI MELAKA", "SRI JOHOR", "SRI KOTA",
+    "TAMAN MULIA", "BANDAR TUN RAZAK", "DESA TUN RAZAK", "TASIKMAS", "RAZAKMAS", "HUKM", "HCTM",
+    "TAMAN JAYA", "TAMAN MIDAH", "EKO CHERAS", "TAMAN MUTIARA", "TAMAN SEGAR", "BUKIT SEGAR",
+    "TAYNTON VIEW", "CONNAUGHT", "MAJESTIC MAXIM", "LEN SENG", "MANDARINA", "ORKID DESA",
+    "ALAM DAMAI", "BUKIT ANGGERIK", "BUKIT CHERAS", "DESA CHERAS", "TAMAN DELIMA", "CHERAS BARU",
+    "KETUMBAR", "TAMAN CHERAS", "SRI BAHTERA", "TASIK SELATAN", "RESIDENSI SATERIA", "SASAR",
+    "DESA TASIK", "LAKE FIELD", "SUNGAI BESI", "SG BESI", "KEM PERDANA", "UPNM",
+    "KAMPUNG MALAYSIA", "KG MALAYSIA", "SRI MALAYSIA", "SERI MALAYSIA", "SERI ALAM", "SRI ALAM",
+    "CHAN SOW LIN", "TRION", "JUBILEE", "LOKE YEW", "SAN PENG", "SRI SELANGOR", "SRI SARAWAK",
+    "JALAN PUDU", "DESA AMAN", "RAYA PERMAI", "SALAK SELATAN", "COCHRANE", "CHERAS",
+]
+_SENTINEL_KW_SORTED = sorted(SENTINEL_PKC_LANDMARKS, key=len, reverse=True)
+
+
+def map_sentinel_address_locality(addr):
+    """Memetakan alamat kediaman pesakit sentinel kepada zon lokaliti PK Cheras & mengesan kediaman bertingkat."""
+    if pd.isna(addr) or not str(addr).strip() or str(addr).strip() == "-":
+        return "TIADA ALAMAT", False
+    u = re.sub(r"\s+", " ", str(addr).upper().strip())
+    is_highrise = bool(
+        re.search(
+            r"\bBLOK\b|\bPPR\b|\bFLAT\b|\bPANGSAPURI\b|\bAPARTMENT\b|\bCONDO\b|\bRESIDENSI\b|[A-Z0-9]+-\d{1,2}-\d{1,2}",
+            u,
+        )
+    )
+    for kw in _SENTINEL_KW_SORTED:
+        if kw in u:
+            if kw == "SRI PERMAISURI":
+                return "BANDAR SRI PERMAISURI", is_highrise
+            if kw in ("M-VERTICA", "M VERTICA"):
+                return "M VERTICA", is_highrise
+            if kw in ("MIHARJA", "TAMAN MIHARJA"):
+                return "TAMAN MIHARJA", is_highrise
+            if kw in ("SHAMELIN", "TAMAN SHAMELIN"):
+                return "TAMAN SHAMELIN", is_highrise
+            if kw in ("MALURI", "TAMAN MALURI"):
+                return "TAMAN MALURI", is_highrise
+            if kw in ("SG BESI", "SUNGAI BESI"):
+                return "SUNGAI BESI", is_highrise
+            if kw in ("KG MALAYSIA", "KAMPUNG MALAYSIA"):
+                return "KAMPUNG MALAYSIA", is_highrise
+            if kw in ("SERI ALAM", "SRI ALAM"):
+                return "PPR SERI ALAM", is_highrise
+            if kw in ("SERI MALAYSIA", "SRI MALAYSIA"):
+                return "PANGSAPURI SRI MALAYSIA", is_highrise
+            if kw == "CHERAS":
+                return "CHERAS (UMUM)", is_highrise
+            return kw, is_highrise
+    if any(
+        k in u
+        for k in [
+            "AMPANG", "KAJANG", "HULU LANGAT", "BALAKONG", "MAHKOTA CHERAS", "SUNGAI LONG",
+            "SEMENYIH", "BANGI", "SERDANG", "PUCHONG", "PETALING", "GOMBAK", "N.SEMBILAN",
+            "JEMPUL", "PAHANG", "PERAK", "JOHOR", "MELAKA", "PUTRAJAYA",
+        ]
+    ):
+        return "LUAR DAERAH (SELANGOR/LAIN)", is_highrise
+    return "LAIN-LAIN LOKALITI KL", is_highrise
+
+
+@st.cache_data(show_spinner=False)
+def detect_and_parse_sentinel_bytes(raw_bytes, file_name, _v="v2_sentinel_2026"):
+    """
+    Mengesan & menghurai secara automatik dua jenis fail Reten Sentinel:
+    1) Reten Virologi Makmal KK Cheras (`RETEN SENTINEL 2026.xlsx` -> helaian `linelisting`)
+    2) Reten Sindromik Klinikal ILI & AGE JKWPKL&P (`RETEN SENTINEL ILI & AGE JKWPKL&P 2026.xlsx`)
+    """
+    try:
+        xls = pd.ExcelFile(io.BytesIO(raw_bytes))
+    except Exception:
+        return {"type": None}
+
+    sh_map = {str(s).strip().upper(): s for s in xls.sheet_names}
+
+    # --- KES A: RETEN VIROLOGI MAKMAL SENTINEL (`linelisting`) ---
+    ll_sheet = next((orig_s for k_up, orig_s in sh_map.items() if "LINELIST" in k_up), None)
+    if ll_sheet is not None:
+        df_raw = pd.read_excel(xls, sheet_name=ll_sheet)
+        cols_up = {str(c).strip().upper(): c for c in df_raw.columns}
+        has_simka = any(
+            "SIMKA" in k or "PEGAWAI PERSAMPELAN" in k or "TARIKH PENGAMBILAN SAMPEL" in k
+            for k in cols_up
+        )
+        if has_simka:
+            c_bil = cols_up.get("BIL")
+            c_epid = next((v for k, v in cols_up.items() if k.startswith("EPID") or k == "ME"), None)
+            c_nama = next((v for k, v in cols_up.items() if "NAMA" in k), None)
+            c_kp = next((v for k, v in cols_up.items() if "K/P" in k or "PASSPORT" in k or "KP" in k), None)
+            c_alm = next((v for k, v in cols_up.items() if "ALAMAT" in k), None)
+            c_tel = next((v for k, v in cols_up.items() if "NO TEL" in k and "PERUBATAN" not in k), None)
+            c_tkh = next((v for k, v in cols_up.items() if "TARIKH PENGAMBILAN" in k or "TARIKH SAMPEL" in k), None)
+            c_ppp = next((v for k, v in cols_up.items() if "PEGAWAI PERSAMPELAN" in k), None)
+            c_res = next((v for k, v in cols_up.items() if "KEPUTUSAN" in k), None)
+            c_mo = next((v for k, v in cols_up.items() if "PEGAWAI PERUBATAN" in k), None)
+            c_ik = next((v for k, v in cols_up.items() if "IK IN CHARGE" in k or k.startswith("IK")), None)
+            c_note1 = df_raw.columns[13] if df_raw.shape[1] > 13 else None
+            c_note2 = df_raw.columns[14] if df_raw.shape[1] > 14 else None
+
+            mask_active = pd.Series(False, index=df_raw.index)
+            if c_nama is not None:
+                mask_active = mask_active | df_raw[c_nama].notna()
+            if c_epid is not None and c_tkh is not None:
+                mask_active = mask_active | (df_raw[c_epid].notna() & df_raw[c_tkh].notna())
+            df_act = df_raw[mask_active].copy()
+
+            unnamed_mask = df_act[c_nama].isna() if c_nama is not None else pd.Series(False, index=df_act.index)
+            n_unnamed_rows = int(unnamed_mask.sum())
+            df_p = df_act[~unnamed_mask].copy()
+            if c_epid is not None:
+                df_p = df_p[pd.to_numeric(df_p[c_epid], errors="coerce").notna()].copy()
+
+            df_p["ME"] = pd.to_numeric(df_p[c_epid], errors="coerce").astype(int) if c_epid else 1
+            df_p["Bil"] = pd.to_numeric(df_p[c_bil], errors="coerce").fillna(0).astype(int) if c_bil else range(1, len(df_p) + 1)
+            df_p["Nama_Pesakit"] = df_p[c_nama].fillna("-").astype(str).str.strip() if c_nama else "-"
+            df_p["No_KP"] = df_p[c_kp].fillna("-").astype(str).str.strip() if c_kp else "-"
+            df_p["IC_Digits"] = df_p["No_KP"].astype(str).str.replace(r"\D", "", regex=True)
+            df_p["IC_Norm"] = [
+                ("0" + d if (len(d) == 11 and not re.search(r"[A-Za-z]", str(raw_ic))) else d)
+                for d, raw_ic in zip(df_p["IC_Digits"], df_p["No_KP"])
+            ]
+            df_p["Alamat"] = df_p[c_alm].fillna("-").astype(str).str.strip() if c_alm else "-"
+            df_p["No_Tel"] = df_p[c_tel].fillna("-").astype(str).str.strip() if c_tel else "-"
+
+            tkh_ser = parse_mixed_date_series(df_p[c_tkh]) if c_tkh else pd.Series([pd.NaT] * len(df_p), index=df_p.index)
+            df_p["Tkh_Sampel"] = harmonize_date_with_me(tkh_ser, df_p["ME"].astype(float))
+            hari_map = {
+                "Monday": "Isnin", "Tuesday": "Selasa", "Wednesday": "Rabu",
+                "Thursday": "Khamis", "Friday": "Jumaat", "Saturday": "Sabtu", "Sunday": "Ahad",
+            }
+            df_p["Hari_Sampel"] = df_p["Tkh_Sampel"].dt.day_name().map(hari_map).fillna("-")
+
+            df_p["Pegawai_Persampelan"] = df_p[c_ppp].fillna("-").astype(str).str.strip().str.upper() if c_ppp else "-"
+            df_p["Pegawai_Perubatan"] = df_p[c_mo].fillna("TIDAK DIREKOD").astype(str).str.strip().str.upper() if c_mo else "-"
+            df_p["IK_In_Charge"] = df_p[c_ik].fillna("TIADA IK").astype(str).str.strip().str.upper() if c_ik else "TIADA IK"
+            df_p["Keputusan_Raw"] = df_p[c_res].fillna("Pending").astype(str).str.strip() if c_res else "Pending"
+
+            notes_comb = []
+            for idx_r in df_p.index:
+                pts = []
+                if c_note1 is not None and pd.notna(df_p.loc[idx_r, c_note1]):
+                    s1 = str(df_p.loc[idx_r, c_note1]).strip()
+                    if s1 and s1 not in {".", "-"}:
+                        pts.append(s1)
+                if c_note2 is not None and pd.notna(df_p.loc[idx_r, c_note2]):
+                    s2 = str(df_p.loc[idx_r, c_note2]).strip()
+                    if s2 and s2 not in {".", "-"}:
+                        pts.append(s2)
+                notes_comb.append(" | ".join(pts) if pts else "-")
+            df_p["Nota_SIMKA"] = notes_comb
+
+            def _cat_res(v):
+                u = str(v).strip().upper()
+                if "INFLUENZA A" in u:
+                    return "Influenza A"
+                if "INFLUENZA B" in u:
+                    return "Influenza B"
+                if "COVID" in u:
+                    return "COVID-19"
+                if "RSV" in u:
+                    return "RSV"
+                if "NOT DETECTED" in u or "NEGATIF" in u or "NEGATIVE" in u:
+                    return "Not Detected"
+                return "Pending SIMKA"
+
+            df_p["Patogen"] = df_p["Keputusan_Raw"].apply(_cat_res)
+            df_p["Is_Positif"] = df_p["Patogen"].isin(["Influenza A", "Influenza B", "COVID-19", "RSV"])
+            df_p["Is_Pending"] = df_p["Patogen"] == "Pending SIMKA"
+
+            ages, agrps, gends = [], [], []
+            for ic_n, raw_k in zip(df_p["IC_Norm"], df_p["No_KP"]):
+                if len(ic_n) == 12 and not re.search(r"[A-Za-z]", str(raw_k)):
+                    yy, mm, dd = int(ic_n[:2]), int(ic_n[2:4]), int(ic_n[4:6])
+                    if 1 <= mm <= 12 and 1 <= dd <= 31:
+                        byr = (2000 + yy) if yy <= 26 else (1900 + yy)
+                        ag = 2026 - byr
+                        ages.append(ag)
+                        agrps.append("<18 Tahun" if ag < 18 else "≥18 Tahun")
+                        gends.append("Lelaki" if (int(ic_n[-1]) % 2 == 1) else "Perempuan")
+                        continue
+                ages.append(np.nan)
+                agrps.append("Tidak Pasti")
+                gends.append("Tidak Pasti")
+            df_p["Umur"] = ages
+            df_p["Kump_Umur"] = agrps
+            df_p["Jantina"] = gends
+
+            lok_res = [map_sentinel_address_locality(a) for a in df_p["Alamat"]]
+            df_p["Zon_Lokaliti"] = [x[0] for x in lok_res]
+            df_p["Is_HighRise"] = [x[1] for x in lok_res]
+
+            keep_cols = [
+                "Bil", "ME", "Nama_Pesakit", "No_KP", "IC_Norm", "Alamat", "No_Tel",
+                "Tkh_Sampel", "Hari_Sampel", "Pegawai_Persampelan", "Pegawai_Perubatan",
+                "IK_In_Charge", "Keputusan_Raw", "Nota_SIMKA", "Patogen",
+                "Is_Positif", "Is_Pending", "Umur", "Kump_Umur", "Jantina",
+                "Zon_Lokaliti", "Is_HighRise",
+            ]
+            return {
+                "type": "lab_sentinel",
+                "file_name": file_name,
+                "df_samples": df_p[keep_cols].reset_index(drop=True),
+                "n_unnamed_rows": n_unnamed_rows,
+            }
+
+    # --- KES B: RETEN KLINIKAL ILI & AGE JKWPKL&P (2025 & 2026) ---
+    sh_2026 = next((orig_s for k_up, orig_s in sh_map.items() if "2026" in k_up and "KUALA LUMPUR" in k_up), None)
+    sh_2025 = next((orig_s for k_up, orig_s in sh_map.items() if "2026" not in k_up and "KUALA LUMPUR" in k_up), None)
+    if sh_2026 is not None or sh_2025 is not None:
+        def _parse_master_sheet(sh_nm, yr_int):
+            if sh_nm is None:
+                return pd.DataFrame()
+            df_m = pd.read_excel(xls, sheet_name=sh_nm)
+            if df_m.empty or df_m.shape[0] < 60:
+                return pd.DataFrame()
+            row0 = df_m.iloc[0]
+            ew_cols = {}
+            for col_i, val in enumerate(row0):
+                m_ew = re.match(r"^EW\s*0*(\d+)$", str(val).strip().upper())
+                if m_ew:
+                    ew_cols[int(m_ew.group(1))] = col_i
+            if not ew_cols:
+                return pd.DataFrame()
+
+            clinic_blocks = []
+            for r_i in range(1, min(len(df_m) - 10, 65)):
+                c_lbl = str(df_m.iloc[r_i, 2]).strip().upper()
+                d_lbl = str(df_m.iloc[r_i, 0]).strip().upper()
+                if c_lbl.startswith("KK "):
+                    clinic_blocks.append((d_lbl, re.sub(r"\s+", " ", c_lbl), r_i))
+            if not clinic_blocks:
+                clinic_blocks = [
+                    ("TITIWANGSA", "KK KUALA LUMPUR", 1),
+                    ("KEPONG", "KK BATU MUDA", 13),
+                    ("CHERAS", "KK CHERAS", 25),
+                    ("LEMBAH PANTAI", "KK TANGLIN", 37),
+                    ("PUTRAJAYA", "KK PRESINT 9", 49),
+                ]
+
+            recs = []
+            for dist_nm, kk_nm, r0 in clinic_blocks:
+                for ew_num, c_i in sorted(ew_cols.items()):
+                    recs.append({
+                        "Tahun": yr_int,
+                        "Daerah": dist_nm,
+                        "Klinik": kk_nm,
+                        "ME": ew_num,
+                        "ILI_lt18": pd.to_numeric(df_m.iloc[r0 + 1, c_i], errors="coerce"),
+                        "OPD_lt18": pd.to_numeric(df_m.iloc[r0 + 2, c_i], errors="coerce"),
+                        "Rate_lt18": pd.to_numeric(df_m.iloc[r0 + 3, c_i], errors="coerce"),
+                        "ILI_gt18": pd.to_numeric(df_m.iloc[r0 + 4, c_i], errors="coerce"),
+                        "OPD_gt18": pd.to_numeric(df_m.iloc[r0 + 5, c_i], errors="coerce"),
+                        "Rate_gt18": pd.to_numeric(df_m.iloc[r0 + 6, c_i], errors="coerce"),
+                        "Total_ILI": pd.to_numeric(df_m.iloc[r0 + 7, c_i], errors="coerce"),
+                        "Total_OPD": pd.to_numeric(df_m.iloc[r0 + 8, c_i], errors="coerce"),
+                        "ILI_Rate_Pct": pd.to_numeric(df_m.iloc[r0 + 9, c_i], errors="coerce"),
+                        "AGE_Kes": pd.to_numeric(df_m.iloc[r0 + 10, c_i], errors="coerce"),
+                    })
+            df_cl = pd.DataFrame(recs)
+            if not df_cl.empty:
+                st_agg = (
+                    df_cl.groupby(["Tahun", "ME"], as_index=False)
+                    .agg(
+                        ILI_lt18=("ILI_lt18", "sum"),
+                        OPD_lt18=("OPD_lt18", "sum"),
+                        ILI_gt18=("ILI_gt18", "sum"),
+                        OPD_gt18=("OPD_gt18", "sum"),
+                        Total_ILI=("Total_ILI", "sum"),
+                        Total_OPD=("Total_OPD", "sum"),
+                        AGE_Kes=("AGE_Kes", "sum"),
+                        Active_Clinics=("Total_OPD", lambda s: int((s.fillna(0) > 0).sum())),
+                    )
+                )
+                st_agg = st_agg[st_agg["Active_Clinics"] > 0].copy()
+                st_agg["Daerah"] = "JKWPKL&P"
+                st_agg["Klinik"] = "JUMLAH 5 KK SENTINEL"
+                st_agg["Rate_lt18"] = np.where(st_agg["OPD_lt18"] > 0, st_agg["ILI_lt18"] / st_agg["OPD_lt18"] * 100.0, np.nan)
+                st_agg["Rate_gt18"] = np.where(st_agg["OPD_gt18"] > 0, st_agg["ILI_gt18"] / st_agg["OPD_gt18"] * 100.0, np.nan)
+                st_agg["ILI_Rate_Pct"] = np.where(st_agg["Total_OPD"] > 0, st_agg["Total_ILI"] / st_agg["Total_OPD"] * 100.0, np.nan)
+                df_cl = pd.concat([df_cl, st_agg[df_cl.columns]], ignore_index=True)
+            return df_cl
+
+        df_c26 = _parse_master_sheet(sh_2026, 2026)
+        df_c25 = _parse_master_sheet(sh_2025, 2025)
+        if not df_c26.empty or not df_c25.empty:
+            return {
+                "type": "clinical_sentinel",
+                "file_name": file_name,
+                "df_clin_2026": df_c26,
+                "df_clin_2025": df_c25,
+            }
+
+    return {"type": None}
+
+
+def load_sentinel_surveillance_bundle(top_uploaded_files=None, extra_sentinel_files=None):
+    """Mengumpul fail Reten Sentinel daripada muat naik utama, muat naik khas Sentinel, atau folder repositori."""
+    bundle = {
+        "has_lab": False,
+        "lab_file": None,
+        "df_samples": pd.DataFrame(),
+        "n_unnamed_rows": 0,
+        "has_clin": False,
+        "clin_file": None,
+        "df_clin_2026": pd.DataFrame(),
+        "df_clin_2025": pd.DataFrame(),
+    }
+    candidates = []
+    if extra_sentinel_files:
+        for uf in extra_sentinel_files:
+            try:
+                candidates.append((uf.name, uf.getvalue()))
+            except Exception:
+                pass
+    if top_uploaded_files:
+        for uf in top_uploaded_files:
+            try:
+                candidates.append((uf.name, uf.getvalue()))
+            except Exception:
+                pass
+    for fn in sorted(os.listdir(".")):
+        if fn.lower().endswith((".xlsx", ".xls")) and "SENTINEL" in fn.upper():
+            try:
+                with open(fn, "rb") as fp:
+                    candidates.append((fn, fp.read()))
+            except Exception:
+                pass
+
+    for f_nm, raw_b in candidates:
+        if bundle["has_lab"] and bundle["has_clin"]:
+            break
+        parsed = detect_and_parse_sentinel_bytes(raw_b, f_nm)
+        p_type = parsed.get("type")
+        if p_type == "lab_sentinel" and not bundle["has_lab"]:
+            bundle["has_lab"] = True
+            bundle["lab_file"] = f_nm
+            bundle["df_samples"] = parsed["df_samples"]
+            bundle["n_unnamed_rows"] = parsed.get("n_unnamed_rows", 0)
+        elif p_type == "clinical_sentinel" and not bundle["has_clin"]:
+            bundle["has_clin"] = True
+            bundle["clin_file"] = f_nm
+            bundle["df_clin_2026"] = parsed["df_clin_2026"]
+            bundle["df_clin_2025"] = parsed["df_clin_2025"]
+    return bundle
+
+
+def compute_sentinel_integrated_analytics(bundle, df_all_cases=None, df_ob_eval=None, privacy_on=True):
+    """Menjalankan pengiraan matematik & korelasi 4-hala Reten Sentinel."""
+    out = {
+        "max_me": 0,
+        "wk_merged": pd.DataFrame(),
+        "df_pending_ik": pd.DataFrame(),
+        "df_ik_summary": pd.DataFrame(),
+        "df_sync_audit": pd.DataFrame(),
+        "df_lok_hotspots": pd.DataFrame(),
+        "df_dow": pd.DataFrame(),
+        "df_clin_2026_all": pd.DataFrame(),
+        "meta": {},
+    }
+    has_lab = bundle.get("has_lab", False)
+    has_clin = bundle.get("has_clin", False)
+    if not has_lab and not has_clin:
+        return out
+
+    df_s = bundle["df_samples"].copy() if has_lab else pd.DataFrame()
+    df_c26 = bundle["df_clin_2026"].copy() if has_clin else pd.DataFrame()
+    df_c25 = bundle["df_clin_2025"].copy() if has_clin else pd.DataFrame()
+    out["df_clin_2026_all"] = df_c26
+
+    kkc26 = pd.DataFrame()
+    kkc25 = pd.DataFrame()
+    if has_clin and not df_c26.empty:
+        kkc26 = df_c26[df_c26["Klinik"].str.contains("CHERAS", na=False)].copy()
+        kkc26 = kkc26[kkc26["Total_OPD"].fillna(0) > 0].sort_values("ME").reset_index(drop=True)
+    if has_clin and not df_c25.empty:
+        kkc25 = df_c25[df_c25["Klinik"].str.contains("CHERAS", na=False)].copy()
+        kkc25 = kkc25[kkc25["Total_OPD"].fillna(0) > 0].sort_values("ME").reset_index(drop=True)
+
+    max_me_lab = int(df_s["ME"].max()) if (has_lab and not df_s.empty) else 0
+    max_me_clin = int(kkc26["ME"].max()) if not kkc26.empty else 0
+    max_me = max(max_me_lab, max_me_clin, 1)
+    out["max_me"] = max_me
+
+    me_grid = pd.DataFrame({"ME": list(range(1, max_me + 1))})
+
+    if has_lab and not df_s.empty:
+        wk_l = (
+            df_s.groupby("ME")
+            .agg(
+                Sampel_Dihantar=("Patogen", "count"),
+                Inf_A=("Patogen", lambda s: int((s == "Influenza A").sum())),
+                Inf_B=("Patogen", lambda s: int((s == "Influenza B").sum())),
+                COVID19=("Patogen", lambda s: int((s == "COVID-19").sum())),
+                RSV=("Patogen", lambda s: int((s == "RSV").sum())),
+                Not_Detected=("Patogen", lambda s: int((s == "Not Detected").sum())),
+                Pending_SIMKA=("Patogen", lambda s: int((s == "Pending SIMKA").sum())),
+                IK_Utama=("IK_In_Charge", lambda s: s.mode().iloc[0] if not s.mode().empty else "-"),
+            )
+            .reset_index()
+        )
+        me_grid = me_grid.merge(wk_l, on="ME", how="left")
+        for c_int in ["Sampel_Dihantar", "Inf_A", "Inf_B", "COVID19", "RSV", "Not_Detected", "Pending_SIMKA"]:
+            me_grid[c_int] = me_grid[c_int].fillna(0).astype(int)
+        me_grid["IK_Utama"] = me_grid["IK_Utama"].fillna("-")
+    else:
+        for c_int in ["Sampel_Dihantar", "Inf_A", "Inf_B", "COVID19", "RSV", "Not_Detected", "Pending_SIMKA"]:
+            me_grid[c_int] = 0
+        me_grid["IK_Utama"] = "-"
+
+    me_grid["Kuota_Wajib"] = 15
+    me_grid["Selesai_SIMKA"] = me_grid["Sampel_Dihantar"] - me_grid["Pending_SIMKA"]
+    me_grid["Positif_Inf_AB"] = me_grid["Inf_A"] + me_grid["Inf_B"]
+    me_grid["Jumlah_Positif"] = me_grid["Positif_Inf_AB"] + me_grid["COVID19"] + me_grid["RSV"]
+    me_grid["Pos_Rate_Pct"] = np.where(
+        me_grid["Selesai_SIMKA"] > 0,
+        (me_grid["Jumlah_Positif"] / me_grid["Selesai_SIMKA"]) * 100.0,
+        np.nan,
+    )
+    me_grid["Inf_Rate_Pct"] = np.where(
+        me_grid["Selesai_SIMKA"] > 0,
+        (me_grid["Positif_Inf_AB"] / me_grid["Selesai_SIMKA"]) * 100.0,
+        np.nan,
+    )
+    me_grid["Pos_Rate_MA5"] = np.where(
+        me_grid["Selesai_SIMKA"] > 0,
+        me_grid["Pos_Rate_Pct"].rolling(5, min_periods=1).mean(),
+        np.nan,
+    )
+    me_grid["Inf_Rate_MA5"] = np.where(
+        me_grid["Selesai_SIMKA"] > 0,
+        me_grid["Inf_Rate_Pct"].rolling(5, min_periods=1).mean(),
+        np.nan,
+    )
+
+    if not kkc26.empty:
+        me_grid = me_grid.merge(
+            kkc26[["ME", "ILI_lt18", "OPD_lt18", "Rate_lt18", "ILI_gt18", "OPD_gt18", "Rate_gt18", "Total_ILI", "Total_OPD", "ILI_Rate_Pct", "AGE_Kes"]],
+            on="ME",
+            how="left",
+        )
+    else:
+        for c_fl in ["ILI_lt18", "OPD_lt18", "Rate_lt18", "ILI_gt18", "OPD_gt18", "Rate_gt18", "Total_ILI", "Total_OPD", "ILI_Rate_Pct", "AGE_Kes"]:
+            me_grid[c_fl] = np.nan
+
+    me_grid["ILI_MA5"] = me_grid["Total_ILI"].rolling(5, min_periods=1).mean()
+    me_grid["Rate_MA5"] = me_grid["ILI_Rate_Pct"].rolling(5, min_periods=1).mean()
+    me_grid["Rate_lt18_MA5"] = me_grid["Rate_lt18"].rolling(5, min_periods=1).mean()
+    me_grid["Rate_gt18_MA5"] = me_grid["Rate_gt18"].rolling(5, min_periods=1).mean()
+    me_grid["AGE_MA5"] = me_grid["AGE_Kes"].rolling(5, min_periods=1).mean()
+    me_grid["Delta_ILI_MA5"] = me_grid["ILI_MA5"].diff()
+    me_grid["Delta_Rate_MA5"] = me_grid["Rate_MA5"].diff()
+
+    def _trend_lbl(d_ili, d_rt):
+        if pd.isna(d_ili) and pd.isna(d_rt):
+            return "➖ ASAS"
+        if (pd.notna(d_ili) and d_ili > 0.4) or (pd.notna(d_rt) and d_rt > 0.04):
+            return "🔼 MENINGKAT"
+        if (pd.notna(d_ili) and d_ili < -0.4) or (pd.notna(d_rt) and d_rt < -0.04):
+            return "🔽 MENURUN"
+        return "➖ STABIL"
+
+    me_grid["Arah_Tren_5WMA"] = [_trend_lbl(di, dr) for di, dr in zip(me_grid["Delta_ILI_MA5"], me_grid["Delta_Rate_MA5"])]
+
+    if df_ob_eval is not None and not df_ob_eval.empty:
+        ob_r = df_ob_eval[
+            df_ob_eval["Penyakit"].astype(str).str.upper().str.contains("INFLUENZA|ILI|SARI|RSV", na=False)
+        ].copy()
+        ob_cnt = ob_r.groupby("ME_Wabak").size().to_dict() if not ob_r.empty else {}
+    else:
+        ob_cnt = {}
+    me_grid["Wabak_Respiratori"] = [int(ob_cnt.get(m, 0)) for m in me_grid["ME"]]
+    me_grid["Wabak_Resp_MA5"] = me_grid["Wabak_Respiratori"].rolling(5, min_periods=1).mean()
+    out["wk_merged"] = me_grid
+
+    if not kkc25.empty:
+        ili25_m, ili25_sd = float(kkc25["Total_ILI"].mean()), float(kkc25["Total_ILI"].std())
+        rt25_m, rt25_sd = float(kkc25["ILI_Rate_Pct"].mean()), float(kkc25["ILI_Rate_Pct"].std())
+        age25_m, age25_sd = float(kkc25["AGE_Kes"].mean()), float(kkc25["AGE_Kes"].std())
+    else:
+        ili25_m = float(me_grid["Total_ILI"].mean()) if me_grid["Total_ILI"].notna().any() else 62.0
+        ili25_sd = float(me_grid["Total_ILI"].std()) if me_grid["Total_ILI"].notna().any() else 12.5
+        rt25_m = float(me_grid["ILI_Rate_Pct"].mean()) if me_grid["ILI_Rate_Pct"].notna().any() else 2.55
+        rt25_sd = float(me_grid["ILI_Rate_Pct"].std()) if me_grid["ILI_Rate_Pct"].notna().any() else 0.36
+        age25_m = float(me_grid["AGE_Kes"].mean()) if me_grid["AGE_Kes"].notna().any() else 44.7
+        age25_sd = float(me_grid["AGE_Kes"].std()) if me_grid["AGE_Kes"].notna().any() else 11.7
+
+    if has_lab and not df_s.empty:
+        pend_raw = df_s[df_s["Is_Pending"]].sort_values(by=["ME", "IK_In_Charge", "Tkh_Sampel"]).copy()
+        if not pend_raw.empty:
+            out["df_pending_ik"] = pd.DataFrame({
+                "ME": [f"ME{int(m):02d}" for m in pend_raw["ME"]],
+                "Tkh Sampel": [fmt_date_short(d) for d in pend_raw["Tkh_Sampel"]],
+                "Nama Pesakit": [mask_patient_name(n, privacy_on) for n in pend_raw["Nama_Pesakit"]],
+                "No. KP": [mask_ic_no(ic, privacy_on) for ic in pend_raw["No_KP"]],
+                "Pegawai Persampelan": pend_raw["Pegawai_Persampelan"].values,
+                "Pegawai Perubatan (KKC)": pend_raw["Pegawai_Perubatan"].values,
+                "IK Bertugas (Trace SIMKA)": pend_raw["IK_In_Charge"].values,
+                "Status SIMKA": ["PENDING TRACE"] * len(pend_raw),
+            })
+
+        ik_grp = (
+            df_s.groupby("IK_In_Charge", as_index=False)
+            .agg(
+                Jumlah_Sampel=("Patogen", "count"),
+                Selesai_Trace=("Is_Pending", lambda s: int((~s).sum())),
+                Pending_Trace=("Is_Pending", lambda s: int(s.sum())),
+                Positif_Dikesan=("Is_Positif", lambda s: int(s.sum())),
+                Minggu_Bertugas=("ME", "nunique"),
+            )
+            .sort_values(by=["Pending_Trace", "Jumlah_Sampel"], ascending=[False, False])
+            .reset_index(drop=True)
+        )
+        ik_grp["Kadar_Selesai_Pct"] = (ik_grp["Selesai_Trace"] / ik_grp["Jumlah_Sampel"].clip(lower=1) * 100.0).round(1)
+        out["df_ik_summary"] = ik_grp
+
+        known_ics = set()
+        if df_all_cases is not None and not df_all_cases.empty and "No_KP" in df_all_cases.columns:
+            for raw_k in df_all_cases["No_KP"].dropna():
+                d_only = re.sub(r"\D", "", str(raw_k))
+                if len(d_only) == 11:
+                    d_only = "0" + d_only
+                if len(d_only) >= 7:
+                    known_ics.add(d_only)
+
+        pos_df = df_s[df_s["Is_Positif"]].sort_values(by=["ME", "Tkh_Sampel"], ascending=[False, False]).copy()
+        if not pos_df.empty:
+            sync_statuses = []
+            oblig_labels = []
+            for ic_n, pat in zip(pos_df["IC_Norm"], pos_df["Patogen"]):
+                in_sys = (len(ic_n) >= 7) and (ic_n in known_ics)
+                if pat == "COVID-19":
+                    oblig_labels.append("WAJIB e-NOTIS ≤24J (AKTA 342)")
+                    sync_statuses.append("TELAH SYNC" if in_sys else "SEMAK NOTIFIKASI e-NOTIS")
+                else:
+                    oblig_labels.append("DAFTAR IN-HOUSE SURVELAN")
+                    sync_statuses.append("TELAH SYNC" if in_sys else "BELUM DALAM IN-HOUSE")
+
+            out["df_sync_audit"] = pd.DataFrame({
+                "ME": [f"ME{int(m):02d}" for m in pos_df["ME"]],
+                "Tkh Sampel": [fmt_date_short(d) for d in pos_df["Tkh_Sampel"]],
+                "Nama Kes": [mask_patient_name(n, privacy_on) for n in pos_df["Nama_Pesakit"]],
+                "No. KP": [mask_ic_no(ic, privacy_on) for ic in pos_df["No_KP"]],
+                "Keputusan SIMKA": pos_df["Patogen"].values,
+                "Nota / Sub-Jenis": pos_df["Nota_SIMKA"].values,
+                "Zon Lokaliti": pos_df["Zon_Lokaliti"].values,
+                "Keperluan Daftar": oblig_labels,
+                "Status Sync": sync_statuses,
+                "IK Bertugas": pos_df["IK_In_Charge"].values,
+            })
+
+        lok_g = (
+            df_s.groupby("Zon_Lokaliti", as_index=False)
+            .agg(
+                Jumlah_Sampel=("Patogen", "count"),
+                Jumlah_Positif=("Is_Positif", lambda s: int(s.sum())),
+                Inf_A=("Patogen", lambda s: int((s == "Influenza A").sum())),
+                Inf_B=("Patogen", lambda s: int((s == "Influenza B").sum())),
+                COVID19=("Patogen", lambda s: int((s == "COVID-19").sum())),
+                Kediaman_Bertingkat=("Is_HighRise", lambda s: int(s.sum())),
+            )
+        )
+        lok_g["Kadar_Positif_Pct"] = (lok_g["Jumlah_Positif"] / lok_g["Jumlah_Sampel"].clip(lower=1) * 100.0).round(1)
+        lok_g = lok_g.sort_values(by=["Jumlah_Positif", "Jumlah_Sampel"], ascending=[False, False]).reset_index(drop=True)
+        out["df_lok_hotspots"] = lok_g
+
+        dow_order = ["Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu", "Ahad"]
+        dow_cnt = df_s["Hari_Sampel"].value_counts()
+        out["df_dow"] = pd.DataFrame({
+            "Hari": dow_order,
+            "Bil_Sampel": [int(dow_cnt.get(dy, 0)) for dy in dow_order],
+        })
+
+    tot_swabs = int(df_s.shape[0]) if has_lab else 0
+    active_lab_wks = int(df_s["ME"].nunique()) if (has_lab and not df_s.empty) else 0
+    quota_den = active_lab_wks * 15
+    quota_pct = round((tot_swabs / max(quota_den, 1)) * 100.0, 2) if quota_den > 0 else 0.0
+    wks_ge15 = int((me_grid.loc[me_grid["ME"] <= max_me_lab, "Sampel_Dihantar"] >= 15).sum()) if max_me_lab > 0 else 0
+
+    tot_done = int((~df_s["Is_Pending"]).sum()) if has_lab else 0
+    tot_pend = int(df_s["Is_Pending"].sum()) if has_lab else 0
+    tot_pos = int(df_s["Is_Positif"].sum()) if has_lab else 0
+    pos_pct_done = round((tot_pos / max(tot_done, 1)) * 100.0, 2) if tot_done > 0 else 0.0
+
+    done_wks_df = me_grid[me_grid["Selesai_SIMKA"] > 0]
+    latest_pos_ma5 = float(done_wks_df["Pos_Rate_MA5"].iloc[-1]) if not done_wks_df.empty else 0.0
+    latest_pos_me = int(done_wks_df["ME"].iloc[-1]) if not done_wks_df.empty else max_me_lab
+
+    if not kkc26.empty:
+        last_c = me_grid[me_grid["Total_ILI"].notna()].iloc[-1]
+        prev_c = me_grid[me_grid["Total_ILI"].notna()].iloc[-2] if (me_grid["Total_ILI"].notna().sum() >= 2) else last_c
+        cur_clin_me = int(last_c["ME"])
+        cur_ili = int(last_c["Total_ILI"])
+        cur_opd = int(last_c["Total_OPD"])
+        cur_rate = float(last_c["ILI_Rate_Pct"])
+        cur_ili_ma5 = float(last_c["ILI_MA5"])
+        prev_ili_ma5 = float(prev_c["ILI_MA5"])
+        cur_rate_ma5 = float(last_c["Rate_MA5"])
+        prev_rate_ma5 = float(prev_c["Rate_MA5"])
+        cur_trend = str(last_c["Arah_Tren_5WMA"])
+        sum_ili_26 = int(kkc26["Total_ILI"].sum())
+        sum_opd_26 = int(kkc26["Total_OPD"].sum())
+        sum_age_26 = int(kkc26["AGE_Kes"].sum())
+        overall_rate_26 = round((sum_ili_26 / max(sum_opd_26, 1)) * 100.0, 2)
+        lt18_ili_sum = float(kkc26["ILI_lt18"].sum())
+        lt18_opd_sum = float(kkc26["OPD_lt18"].sum())
+        gt18_ili_sum = float(kkc26["ILI_gt18"].sum())
+        gt18_opd_sum = float(kkc26["OPD_gt18"].sum())
+        lt18_rate_overall = round((lt18_ili_sum / max(lt18_opd_sum, 1)) * 100.0, 2)
+        gt18_rate_overall = round((gt18_ili_sum / max(gt18_opd_sum, 1)) * 100.0, 2)
+        clin_lt18_share = round((lt18_ili_sum / max(sum_ili_26, 1)) * 100.0, 1)
+    else:
+        cur_clin_me, cur_ili, cur_opd, cur_rate = max_me, 0, 0, 0.0
+        cur_ili_ma5, prev_ili_ma5, cur_rate_ma5, prev_rate_ma5 = 0.0, 0.0, 0.0, 0.0
+        cur_trend = "TIADA DATA KLINIKAL"
+        sum_ili_26, sum_opd_26, sum_age_26, overall_rate_26 = 0, 0, 0, 0.0
+        lt18_rate_overall, gt18_rate_overall, clin_lt18_share = 0.0, 0.0, 0.0
+
+    corr_sub = me_grid[(me_grid["Selesai_SIMKA"] > 0) & me_grid["ILI_MA5"].notna()].copy()
+    r_ili_simka = float(corr_sub["ILI_MA5"].corr(corr_sub["Pos_Rate_MA5"])) if len(corr_sub) >= 5 else np.nan
+    r_ob_simka = (
+        float(corr_sub["Wabak_Resp_MA5"].corr(corr_sub["Inf_Rate_MA5"]))
+        if (len(corr_sub) >= 5 and corr_sub["Wabak_Respiratori"].sum() > 0)
+        else np.nan
+    )
+
+    if has_lab and not df_s.empty:
+        valid_ag = df_s[df_s["Kump_Umur"].isin(["<18 Tahun", "≥18 Tahun"])]
+        n_swab_lt18 = int((valid_ag["Kump_Umur"] == "<18 Tahun").sum())
+        swab_lt18_share = round((n_swab_lt18 / max(len(valid_ag), 1)) * 100.0, 1)
+        done_lt18 = valid_ag[(valid_ag["Kump_Umur"] == "<18 Tahun") & (~valid_ag["Is_Pending"])]
+        done_gt18 = valid_ag[(valid_ag["Kump_Umur"] == "≥18 Tahun") & (~valid_ag["Is_Pending"])]
+        pos_yield_lt18 = round((done_lt18["Is_Positif"].mean() * 100.0), 1) if not done_lt18.empty else 0.0
+        pos_yield_gt18 = round((done_gt18["Is_Positif"].mean() * 100.0), 1) if not done_gt18.empty else 0.0
+        highrise_pct = round((df_s["Is_HighRise"].mean() * 100.0), 1)
+        mon_tue_pct = round((df_s["Hari_Sampel"].isin(["Isnin", "Selasa"]).mean() * 100.0), 1)
+    else:
+        swab_lt18_share, pos_yield_lt18, pos_yield_gt18, highrise_pct, mon_tue_pct = 0.0, 0.0, 0.0, 0.0, 0.0
+
+    rep_index_lt18 = round(swab_lt18_share / max(clin_lt18_share, 0.1), 2) if clin_lt18_share > 0 else 1.0
+
+    out["meta"] = {
+        "has_lab": has_lab,
+        "has_clin": has_clin,
+        "tot_swabs": tot_swabs,
+        "active_lab_wks": active_lab_wks,
+        "quota_den": quota_den,
+        "quota_pct": quota_pct,
+        "wks_ge15": wks_ge15,
+        "tot_done": tot_done,
+        "tot_pend": tot_pend,
+        "tot_pos": tot_pos,
+        "pos_pct_done": pos_pct_done,
+        "n_inf_a": int(me_grid["Inf_A"].sum()),
+        "n_inf_b": int(me_grid["Inf_B"].sum()),
+        "n_covid": int(me_grid["COVID19"].sum()),
+        "n_rsv": int(me_grid["RSV"].sum()),
+        "latest_pos_ma5": latest_pos_ma5,
+        "latest_pos_me": latest_pos_me,
+        "n_unnamed_rows": bundle.get("n_unnamed_rows", 0),
+        "cur_clin_me": cur_clin_me,
+        "cur_ili": cur_ili,
+        "cur_opd": cur_opd,
+        "cur_rate": cur_rate,
+        "cur_ili_ma5": cur_ili_ma5,
+        "prev_ili_ma5": prev_ili_ma5,
+        "cur_rate_ma5": cur_rate_ma5,
+        "prev_rate_ma5": prev_rate_ma5,
+        "cur_trend": cur_trend,
+        "sum_ili_26": sum_ili_26,
+        "sum_opd_26": sum_opd_26,
+        "sum_age_26": sum_age_26,
+        "overall_rate_26": overall_rate_26,
+        "lt18_rate_overall": lt18_rate_overall,
+        "gt18_rate_overall": gt18_rate_overall,
+        "clin_lt18_share": clin_lt18_share,
+        "swab_lt18_share": swab_lt18_share,
+        "pos_yield_lt18": pos_yield_lt18,
+        "pos_yield_gt18": pos_yield_gt18,
+        "rep_index_lt18": rep_index_lt18,
+        "highrise_pct": highrise_pct,
+        "mon_tue_pct": mon_tue_pct,
+        "ili25_alert": round(ili25_m + ili25_sd, 2),
+        "ili25_action": round(ili25_m + 2 * ili25_sd, 2),
+        "rt25_mean": round(rt25_m, 2),
+        "rt25_alert": round(rt25_m + rt25_sd, 2),
+        "rt25_action": round(rt25_m + 2 * rt25_sd, 2),
+        "age25_mean": round(age25_m, 1),
+        "age25_alert": round(age25_m + age25_sd, 1),
+        "age25_action": round(age25_m + 2 * age25_sd, 1),
+        "r_ili_simka": r_ili_simka,
+        "r_ob_simka": r_ob_simka,
+    }
+    return out
+
+
+def render_sentinel_surveillance_hub(sent_bundle, sent_analytics, curr_yr=2026):
+    """
+    Memaparkan Pusat Kecerdasan Survelan Sentinel ILI, SIMKA & AGE (KK Cheras & JKWPKL&P)
+    lengkap dengan gelembung audit hover pada setiap kad KPI, graf Plotly, dan jadual data.
+    """
+    st.markdown("---")
+    st.subheader("🧪 Pusat Kecerdasan Survelan Sentinel ILI, Virologi SIMKA & AGE (KK Cheras & JKWPKL&P)")
+    st.caption(
+        "Menyatukan pemantauan **Kuota Wajib 15 Sampel/Minggu**, **Keputusan Positif SIMKA ('Out of 15') & Tugasan Trace IK**, "
+        "serta **Tren Purata Bergerak 5-Minggu (5-WMA) Klinikal ILI & AGE**. Arahkan kursor pada mana-mana kad/graf/jadual untuk audit penuh metodologi & interpretasi."
+    )
+
+    sm = sent_analytics.get("meta", {})
+    has_lab = sm.get("has_lab", False)
+    has_clin = sm.get("has_clin", False)
+
+    if not has_lab and not has_clin:
+        st.info(
+            "💡 **Muat naik fail `RETEN SENTINEL 2026.xlsx` dan/atau `RETEN SENTINEL ILI & AGE JKWPKL&P 2026.xlsx`** "
+            "(pada ruang muat naik utama di atas atau kotak muat naik di bawah) untuk mengaktifkan analisis penuh Sentinel ILI, SIMKA & AGE."
+        )
+        return
+
+    src_badges = []
+    if has_lab:
+        src_badges.append(f"🧬 Virologi SIMKA KKC: <b>{html.escape(str(sent_bundle.get('lab_file', '-')))}</b>")
+    if has_clin:
+        src_badges.append(f"🏥 Reten Klinikal ILI & AGE JKWPKL&P: <b>{html.escape(str(sent_bundle.get('clin_file', '-')))}</b>")
+    st.markdown(
+        f'<div class="ep-active-banner" style="margin-bottom:10px;"><div>{"  •  ".join(src_badges)}</div>'
+        f'<div style="font-weight:800;color:#065f46;">ME 01 – ME {int(sent_analytics.get("max_me", 1)):02d} ({curr_yr})</div></div>',
+        unsafe_allow_html=True,
+    )
+
+    is_rising_ili = "MENINGKAT" in str(sm.get("cur_trend", ""))
+    is_high_simka = float(sm.get("latest_pos_ma5", 0.0)) >= 20.0
+    if is_rising_ili and is_high_simka:
+        st.markdown(
+            f'<div style="background:rgba(254,242,242,0.92);border:1.5px solid rgba(220,38,38,0.45);border-left:5px solid #dc2626;border-radius:14px;padding:11px 15px;margin-bottom:12px;">'
+            f'<div style="font-weight:800;color:#991b1b;font-size:0.9rem;">🚨 ISYARAT AMARAN AWAL GELOMBANG RESPIRATORI (KOMPOSIT KLINIKAL + VIROLOGI)</div>'
+            f'<div style="font-size:0.81rem;color:#334155;">Tren <b>5-WMA Kes Klinikal ILI KK Cheras</b> sedang <b>MENINGKAT ({sm["prev_ili_ma5"]:.1f} → {sm["cur_ili_ma5"]:.1f} kes pada ME{sm["cur_clin_me"]:02d})</b> '
+            f'serentak dengan <b>5-WMA Kadar Positif Makmal SIMKA yang tinggi ({sm["latest_pos_ma5"]:.1f}% pada ME{sm["latest_pos_me"]:02d})</b>. '
+            f'Selesaikan segera <b>{sm["tot_pend"]} sampel Pending SIMKA</b> untuk pengesahan sub-jenis patogen minggu terkini.</div></div>',
+            unsafe_allow_html=True,
+        )
+
+    sk_1, sk_2, sk_3, sk_4 = st.columns(4)
+    with sk_1:
+        q_pct = sm.get("quota_pct", 0.0)
+        st.markdown(
+            build_glass_kpi_html(
+                "Kuota 15 Sampel/Minggu (POA 3.1)",
+                f"{q_pct:.1f}%" if has_lab else "-",
+                f"Dihantar: <b>{sm.get('tot_swabs', 0)}/{sm.get('quota_den', 0)}</b> • Patuh ≥15: <b>{sm.get('wks_ge15', 0)}/{sm.get('active_lab_wks', 0)} ME</b>",
+                "🧪 Pematuhan Kuota Wajib 15 Sampel Sentinel ILI / Minggu",
+                "Memantau ketekalan KK Cheras menghantar sekurang-kurangnya 15 sampel swab respiratori setiap minggu mengikut POA Cawangan Survelan 2026 (Bidang 3, Isu 1 — Sasaran PKD/JKN: ≥90%, KKM: ≥80%).",
+                "Pencapaian (%) = [ ∑ Sampel Berdaftar Nama ÷ (15 × Bil. Minggu Epid Aktif) ] × 100%",
+                (
+                    f"<b>Angka Semasa:</b> Pengangka <b>{sm.get('tot_swabs', 0)} sampel</b> ÷ Penyebut <b>{sm.get('quota_den', 0)} sampel</b> ({sm.get('active_lab_wks', 0)} ME × 15) = <b>{q_pct:.2f}%</b>.<br>"
+                    f"<b>📌 Interpretasi:</b> <b>{'TERCAPAI' if q_pct >= 90.0 else 'TIDAK TERCAPAI'}</b> — Melepasi sasaran 90% PKD/JKN ({sm.get('wks_ge15', 0)} daripada {sm.get('active_lab_wks', 0)} minggu capai kuota ≥15 sampel)."
+                ),
+                accent_color="#059669" if q_pct >= 90.0 else "#dc2626",
+            ),
+            unsafe_allow_html=True,
+        )
+    with sk_2:
+        p_pct = sm.get("pos_pct_done", 0.0)
+        st.markdown(
+            build_glass_kpi_html(
+                "Positiviti SIMKA ('Out of 15')",
+                f"{p_pct:.1f}%" if has_lab else "-",
+                f"Positif: <b>{sm.get('tot_pos', 0)}/{sm.get('tot_done', 0)}</b> • 5-WMA: <b>{sm.get('latest_pos_ma5', 0.0):.1f}%</b> (ME{sm.get('latest_pos_me', 0):02d})",
+                "🦠 Kadar Positif Makmal SIMKA & Pecahan Patogen",
+                "Mengukur peratus sampel sentinel yang disahkan positif virus respiratori di SIMKA. Sampel berstatus 'Pending' dikecualikan daripada penyebut supaya kadar positif minggu terkini tidak jatuh palsu ke 0%.",
+                "Kadar Positif (%) = [ (Inf A + Inf B + COVID-19 + RSV) ÷ (Jumlah Sampel − Sampel Pending SIMKA) ] × 100%",
+                (
+                    f"<b>Angka Semasa:</b> <b>{sm.get('tot_pos', 0)} positif</b> ÷ <b>{sm.get('tot_done', 0)} selesai SIMKA</b> = <b>{p_pct:.2f}%</b> "
+                    f"(Influenza A: <b>{sm.get('n_inf_a', 0)}</b>, Influenza B: <b>{sm.get('n_inf_b', 0)}</b>, COVID-19: <b>{sm.get('n_covid', 0)}</b>, RSV: <b>{sm.get('n_rsv', 0)}</b>).<br>"
+                    f"<b>📌 Interpretasi:</b> Purata bergerak 5-minggu positiviti kini pada <b>{sm.get('latest_pos_ma5', 0.0):.1f}%</b> — menandakan transmisi virus komuniti {'aktif/tinggi' if sm.get('latest_pos_ma5', 0.0) >= 15.0 else 'terkawal'}."
+                ),
+                accent_color="#dc2626" if sm.get("latest_pos_ma5", 0.0) >= 20.0 else "#0d9488",
+            ),
+            unsafe_allow_html=True,
+        )
+    with sk_3:
+        n_pd = sm.get("tot_pend", 0)
+        un_r = sm.get("n_unnamed_rows", 0)
+        st.markdown(
+            build_glass_kpi_html(
+                "Tunggakan IK Trace SIMKA",
+                f"{n_pd} Sampel" if has_lab else "-",
+                f"Selesai Trace: <b>{sm.get('tot_done', 0)}/{sm.get('tot_swabs', 0)}</b>" + (f" • Baris Tanpa Nama: <b>{un_r}</b>" if un_r > 0 else ""),
+                "🕵️ Beban Kerja Semasa IK untuk Trace Keputusan SIMKA",
+                "Walaupun sampel diambil oleh PPP di KK Cheras, Inspektor Kesihatan (IK) bertanggungjawab menyemak keputusan makmal di dalam portal SIMKA dan mengemas kini linelisting.",
+                "Tunggakan Trace IK = Jumlah Sampel Berdaftar − Bil. Keputusan Selesai (Positif + Not Detected)",
+                (
+                    f"<b>Angka Semasa:</b> <b>{n_pd} sampel</b> masih berstatus <i>Pending</i> dalam linelisting"
+                    + (f", selain <b>{un_r} baris tarikh tanpa nama pesakit</b> yang perlu disemak." if un_r > 0 else ".")
+                    + f"<br><b>📌 Interpretasi:</b> {'Perlu tindakan trace SIMKA segera oleh IK bertugas supaya status wabak minggu terkini lengkap.' if n_pd > 0 else '100% keputusan SIMKA telah selesai dikemas kini.'}"
+                ),
+                accent_color="#d97706" if n_pd > 0 else "#059669",
+            ),
+            unsafe_allow_html=True,
+        )
+    with sk_4:
+        tr_str = sm.get("cur_trend", "-")
+        d_ili_v = sm.get("cur_ili_ma5", 0.0) - sm.get("prev_ili_ma5", 0.0)
+        st.markdown(
+            build_glass_kpi_html(
+                f"Tren 5-WMA ILI KKC (ME{sm.get('cur_clin_me', 0):02d})",
+                tr_str if has_clin else "-",
+                f"ME{sm.get('cur_clin_me', 0):02d}: <b>{sm.get('cur_ili', 0)} kes ({sm.get('cur_rate', 0.0):.2f}%)</b> • 5-WMA: <b>{sm.get('cur_ili_ma5', 0.0):.1f}</b> ({d_ili_v:+.1f})",
+                "📈 Arah Tren Purata Bergerak 5-Minggu (5-WMA) Klinikal ILI",
+                "Menentukan sama ada beban Influenza-Like Illness (ILI) di KK Cheras sedang meningkat atau menurun selepas meratakan kesan turun naik harian/cuti umum pada kedatangan OPD.",
+                "5-WMA(ME_w) = (1/5) × ∑ ILI(ME_{w-4..w})  |  Δ 5-WMA = 5-WMA(ME_w) − 5-WMA(ME_{w-1})",
+                (
+                    f"<b>Angka Semasa:</b> Kes ILI ME{sm.get('cur_clin_me', 0):02d} = <b>{sm.get('cur_ili', 0)} kes / {sm.get('cur_opd', 0):,} OPD ({sm.get('cur_rate', 0.0):.2f}%)</b>. "
+                    f"5-WMA Kes bergerak <b>{sm.get('prev_ili_ma5', 0.0):.1f} → {sm.get('cur_ili_ma5', 0.0):.1f} kes ({d_ili_v:+.1f})</b>; "
+                    f"5-WMA Kadar ILI <b>{sm.get('prev_rate_ma5', 0.0):.2f}% → {sm.get('cur_rate_ma5', 0.0):.2f}%</b>.<br>"
+                    f"<b>📌 Interpretasi:</b> Tren semasa dikelaskan sebagai <b>{tr_str}</b> (Paras Alert Sejarah 2025 = <b>{sm.get('rt25_alert', 3.50):.2f}%</b>)."
+                ),
+                accent_color="#dc2626" if "MENINGKAT" in tr_str else "#059669",
+            ),
+            unsafe_allow_html=True,
+        )
+
+    wk_df = sent_analytics["wk_merged"]
+    me_labels = [f"ME{int(m):02d}" for m in wk_df["ME"]]
+
+    st_tab1, st_tab2, st_tab3, st_tab4 = st.tabs([
+        "📊 1. Kuota 15 Sampel, SIMKA & Korelasi 5-WMA",
+        "📈 2. Tren 5-WMA Umur (<18/>18), 5 KK JKWPKL&P & AGE",
+        "🕵️ 3. Tugasan IK Trace SIMKA & Sync e-Notis",
+        "🧬 4. Audit Kualiti Sampel (POA 3.2a) & Hotspot Lokaliti",
+    ])
+
+    with st_tab1:
+        if has_lab:
+            st.markdown(
+                build_graph_info_strip_html(
+                    f"🧪 Pemantauan Mingguan Kuota Wajib 15 Sampel, Keputusan Positif SIMKA ('Out of 15') & Pending Trace IK (ME01–ME{sent_analytics['max_me']:02d})",
+                    "🧪 Metodologi Visual Bar Bertindan Kuota 15 Sampel & Virologi SIMKA",
+                    "Memaparkan berapa sampel positif (Influenza A, Influenza B, COVID-19, RSV), negatif, dan masih Pending SIMKA daripada sasaran wajib 15 sampel setiap minggu.",
+                    "Sasaran Mingguan = 15 Sampel  |  Kadar Positif Mingguan (%) = (Positif SIMKA ÷ Sampel Selesai Keputusan) × 100%",
+                    (
+                        f"<b>Angka Semasa:</b> <b>{sm['wks_ge15']}/{sm['active_lab_wks']} minggu</b> mencapai ≥15 sampel ({sm['tot_swabs']}/{sm['quota_den']} = <b>{sm['quota_pct']:.1f}%</b>). "
+                        f"Jumlah positif: <b>{sm['tot_pos']}</b> (Inf A: {sm['n_inf_a']}, Inf B: {sm['n_inf_b']}, COVID-19: {sm['n_covid']}, RSV: {sm['n_rsv']}).<br>"
+                        f"<b>📌 Interpretasi:</b> Kuota persampelan sangat konsisten; tumpuan tindakan kini pada <b>{sm['tot_pend']} sampel Pending</b> minggu terkini."
+                    ),
+                ),
+                unsafe_allow_html=True,
+            )
+            fig_q = go.Figure()
+            fig_q.add_trace(go.Bar(
+                x=me_labels, y=wk_df["Not_Detected"], name="Not Detected / Negatif",
+                marker_color="#a7f3d0",
+                hovertemplate="<b>%{x}</b><br>Not Detected: <b>%{y} sampel</b><extra></extra>",
+            ))
+            fig_q.add_trace(go.Bar(
+                x=me_labels, y=wk_df["Inf_A"], name="Positif Influenza A",
+                marker_color="#dc2626",
+                hovertemplate="<b>%{x}</b><br>Positif Influenza A: <b>%{y} sampel</b><extra></extra>",
+            ))
+            fig_q.add_trace(go.Bar(
+                x=me_labels, y=wk_df["Inf_B"], name="Positif Influenza B",
+                marker_color="#fb7185",
+                hovertemplate="<b>%{x}</b><br>Positif Influenza B: <b>%{y} sampel</b><extra></extra>",
+            ))
+            fig_q.add_trace(go.Bar(
+                x=me_labels, y=wk_df["COVID19"] + wk_df["RSV"], name="Positif COVID-19 / RSV",
+                marker_color="#7c3aed",
+                hovertemplate="<b>%{x}</b><br>Positif COVID-19 / RSV: <b>%{y} sampel</b><extra></extra>",
+            ))
+            fig_q.add_trace(go.Bar(
+                x=me_labels, y=wk_df["Pending_SIMKA"], name="Pending Trace SIMKA (Tugasan IK)",
+                marker_color="#f59e0b",
+                hovertemplate="<b>%{x}</b><br>Pending Trace SIMKA: <b>%{y} sampel</b><extra></extra>",
+            ))
+            fig_q.add_trace(go.Scatter(
+                x=me_labels, y=[15] * len(me_labels), name="Kuota Wajib POA (15 Sampel/Minggu)",
+                mode="lines", line=dict(color="#064e3b", width=2.2, dash="dash"),
+                hovertemplate="Sasaran Wajib POA Survelan 3.1: <b>15 sampel/minggu</b><extra></extra>",
+            ))
+            fig_q.update_layout(
+                barmode="stack", height=330, margin=dict(t=14, b=10, l=10, r=10),
+                yaxis_title="Bilangan Sampel Sentinel",
+                paper_bgcolor="rgba(255,255,255,0.78)", plot_bgcolor="rgba(255,255,255,0.55)",
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+            )
+            st.plotly_chart(fig_q, use_container_width=True, key="sent_fig_quota_stack")
+
+        r_ili_txt = f"r = {sm['r_ili_simka']:+.3f}" if pd.notna(sm.get("r_ili_simka")) else "Data tunggal"
+        r_ob_txt = f"r = {sm['r_ob_simka']:+.3f}" if pd.notna(sm.get("r_ob_simka")) else "Tiada rekod wabak"
+        st.markdown(
+            build_graph_info_strip_html(
+                f"📈 Korelasi Tren 5-Minggu (5-WMA) Kes Klinikal ILI KK Cheras vs % Positif SIMKA & Wabak Respiratori Daerah ({r_ili_txt})",
+                "📈 Metodologi Korelasi 5-Week Moving Average (5-WMA) Sindromik × Virologi × Wabak",
+                "Menunjukkan bagaimana kenaikan purata bergerak 5-minggu (5-WMA) kes klinikal ILI di KK Cheras bergerak seiring dengan kadar positif makmal SIMKA dan kejadian wabak respiratori institusi/sekolah di daerah Cheras.",
+                "5-WMA(Y)_w = Purata Y bagi 5 minggu terakhir [ME_{w-4}..ME_w]  |  Korelasi Pearson r mengukur kekuatan hubungan linear (-1 hingga +1)",
+                (
+                    f"<b>Angka Semasa:</b> Korelasi 5-WMA Kes ILI KKC vs 5-WMA % Positif SIMKA = <b>{r_ili_txt}</b>; "
+                    f"Korelasi 5-WMA Positif Influenza A+B vs Wabak Respiratori Daerah = <b>{r_ob_txt}</b>.<br>"
+                    f"<b>📌 Interpretasi:</b> Tren 5-WMA ILI KKC kini <b>{sm['cur_trend']} ({sm['cur_ili_ma5']:.1f} kes)</b> manakala 5-WMA Positiviti SIMKA berada pada <b>{sm['latest_pos_ma5']:.1f}%</b>."
+                ),
+            ),
+            unsafe_allow_html=True,
+        )
+        fig_corr = go.Figure()
+        if has_clin:
+            fig_corr.add_trace(go.Bar(
+                x=me_labels, y=wk_df["Total_ILI"], name="Kes Klinikal ILI Mingguan (KKC)",
+                marker_color="rgba(153, 246, 228, 0.55)",
+                hovertemplate="<b>%{x}</b><br>Kes Klinikal ILI KKC: <b>%{y:.0f} kes</b><extra></extra>",
+            ))
+            fig_corr.add_trace(go.Scatter(
+                x=me_labels, y=wk_df["ILI_MA5"], name="5-WMA Kes Klinikal ILI (KKC)",
+                mode="lines+markers", line=dict(color="#065f46", width=3.0),
+                hovertemplate="<b>%{x}</b><br>5-WMA Kes ILI KKC: <b>%{y:.1f} kes</b><extra></extra>",
+            ))
+        if wk_df["Wabak_Respiratori"].sum() > 0:
+            fig_corr.add_trace(go.Bar(
+                x=me_labels, y=wk_df["Wabak_Respiratori"] * 8,
+                customdata=wk_df["Wabak_Respiratori"],
+                name="Isyarat Wabak Respiratori Daerah (LAPORAN WABAK)",
+                marker_color="rgba(245, 158, 11, 0.38)",
+                hovertemplate="<b>%{x}</b><br>Wabak Respiratori Diisytihar: <b>%{customdata} wabak</b><extra></extra>",
+            ))
+        if has_lab:
+            fig_corr.add_trace(go.Scatter(
+                x=me_labels, y=wk_df["Pos_Rate_MA5"], name="5-WMA % Positif Makmal SIMKA",
+                mode="lines+markers", yaxis="y2",
+                line=dict(color="#dc2626", width=2.6, dash="dash"),
+                hovertemplate="<b>%{x}</b><br>5-WMA Positiviti SIMKA: <b>%{y:.1f}%</b><extra></extra>",
+            ))
+        fig_corr.update_layout(
+            height=340, margin=dict(t=14, b=10, l=10, r=14),
+            yaxis=dict(title="Kes Klinikal ILI (KK Cheras)"),
+            yaxis2=dict(title="Kadar Positif SIMKA 5-WMA (%)", overlaying="y", side="right", range=[0, max(float(wk_df["Pos_Rate_MA5"].max() or 30) + 6, 32)]),
+            paper_bgcolor="rgba(255,255,255,0.78)", plot_bgcolor="rgba(255,255,255,0.55)",
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+        )
+        st.plotly_chart(fig_corr, use_container_width=True, key="sent_fig_5wma_corr")
+
+        wk_disp = pd.DataFrame({
+            "ME": me_labels,
+            "Sampel / Kuota": [f"{int(s)} / 15" for s in wk_df["Sampel_Dihantar"]],
+            "Positif SIMKA": [
+                f"{int(p)}/{int(sl)} ({(p/sl*100):.0f}%)" if sl > 0 else ("Pending" if pd_n > 0 else "-")
+                for p, sl, pd_n in zip(wk_df["Jumlah_Positif"], wk_df["Selesai_SIMKA"], wk_df["Pending_SIMKA"])
+            ],
+            "Pecahan Virus": [
+                f"A:{int(a)} B:{int(b)} COV:{int(c)} RSV:{int(r)}"
+                for a, b, c, r in zip(wk_df["Inf_A"], wk_df["Inf_B"], wk_df["COVID19"], wk_df["RSV"])
+            ],
+            "Pending IK": wk_df["Pending_SIMKA"].astype(int),
+            "5-WMA % SIMKA": [f"{v:.1f}%" if pd.notna(v) else "Pending" for v in wk_df["Pos_Rate_MA5"]],
+            "Kes ILI KKC": [f"{int(v)}" if pd.notna(v) else "-" for v in wk_df["Total_ILI"]],
+            "5-WMA Kes ILI": [f"{v:.1f}" if pd.notna(v) else "-" for v in wk_df["ILI_MA5"]],
+            "Kadar ILI (%)": [f"{v:.2f}%" if pd.notna(v) else "-" for v in wk_df["ILI_Rate_Pct"]],
+            "5-WMA Kadar (%)": [f"{v:.2f}%" if pd.notna(v) else "-" for v in wk_df["Rate_MA5"]],
+            "Arah Tren 5-WMA": wk_df["Arah_Tren_5WMA"].values,
+            "Wabak Resp. Daerah": wk_df["Wabak_Respiratori"].astype(int),
+        }).iloc[::-1].reset_index(drop=True)
+
+        tr_badges = {
+            "Arah Tren 5-WMA": {
+                "🔼 MENINGKAT": ("#fee2e2", "#991b1b"),
+                "🔽 MENURUN": ("#dcfce7", "#166534"),
+                "➖ STABIL": ("#e0f2fe", "#075985"),
+                "➖ ASAS": ("#f1f5f9", "#475569"),
+            }
+        }
+        st.markdown(
+            build_ai_hover_card_html(
+                "sent_wk_tbl_card",
+                "📋 Jadual Mingguan Bersepadu Kuota 15 Sampel, Positiviti SIMKA & Tren 5-WMA ILI (Terbaru → ME01)",
+                df_to_styled_html_table(wk_disp.head(20), badge_cols=tr_badges),
+                "📋 Audit Mingguan Reten Virologi SIMKA × Reten Klinikal ILI",
+                "Menyatukan bilangan sampel dihantar berbanding kuota 15, keputusan positif 'out of 15', tunggakan trace IK, serta arah pergerakan 5-Week Moving Average (5-WMA) setiap minggu.",
+                "Arah Tren = 🔼 MENINGKAT jika Δ 5-WMA Kes > +0.4 kes atau Δ 5-WMA Kadar > +0.04%; 🔽 MENURUN jika sebaliknya",
+                f"<b>Status Terkini ME{sent_analytics['max_me']:02d}:</b> Arah tren <b>{sm['cur_trend']}</b> | Tunggakan Pending SIMKA: <b>{sm['tot_pend']} sampel</b>.",
+            ),
+            unsafe_allow_html=True,
+        )
+        st.download_button(
+            "📥 Muat Turun Jadual Mingguan Lengkap Reten Sentinel & Tren 5-WMA (.CSV)",
+            data=df_to_excel_safe_csv_bytes(wk_disp),
+            file_name=f"Reten_Sentinel_Mingguan_5WMA_PKC_{curr_yr}.csv",
+            mime="text/csv",
+            key="dl_sent_wk_5wma_csv",
+            use_container_width=True,
+        )
+
+    with st_tab2:
+        if has_clin:
+            c_t2a, c_t2b = st.columns(2)
+            with c_t2a:
+                ratio_age_v = round(sm["lt18_rate_overall"] / max(sm["gt18_rate_overall"], 0.01), 2)
+                st.markdown(
+                    build_graph_info_strip_html(
+                        "👶 Tren 5-WMA Kadar Konsultasi ILI Mengikut Umur (<18 vs >18 Tahun) & Ambang Alert 2025",
+                        "👶 Metodologi Stratifikasi Umur (<18 vs >18) & Paras Alert Sejarah 2025",
+                        "Memisahkan kadar konsultasi ILI kanak-kanak/remaja (<18 tahun) daripada dewasa (>18 tahun) untuk mengesan penularan aktif dalam kalangan pelajar sekolah/taska sebelum wabak institusi berlaku.",
+                        "Kadar ILI Kumpulan Umur (%) = (Jumlah ILI Umur_g ÷ Jumlah OPD Umur_g) × 100%  |  Alert 2025 = Purata_2025 + 1SD",
+                        (
+                            f"<b>Angka Semasa:</b> Kadar ILI <18 tahun = <b>{sm['lt18_rate_overall']:.2f}%</b> vs Dewasa >18 tahun = <b>{sm['gt18_rate_overall']:.2f}%</b> "
+                            f"(<b>{ratio_age_v}× ganda lebih tinggi</b> pada kanak-kanak). Paras Alert Keseluruhan 2025 = <b>{sm['rt25_alert']:.2f}%</b>.<br>"
+                            f"<b>📌 Interpretasi:</b> Kumpulan <18 tahun merupakan pemacu utama beban ILI di KK Cheras."
+                        ),
+                    ),
+                    unsafe_allow_html=True,
+                )
+                fig_age_ili = go.Figure()
+                fig_age_ili.add_trace(go.Scatter(
+                    x=me_labels, y=wk_df["Rate_lt18_MA5"], name="5-WMA Kadar ILI <18 Tahun (%)",
+                    mode="lines+markers", line=dict(color="#e11d48", width=2.6),
+                    hovertemplate="<b>%{x}</b><br>5-WMA Kadar ILI <18 Thn: <b>%{y:.2f}%</b><extra></extra>",
+                ))
+                fig_age_ili.add_trace(go.Scatter(
+                    x=me_labels, y=wk_df["Rate_MA5"], name="5-WMA Kadar ILI Keseluruhan KKC (%)",
+                    mode="lines+markers", line=dict(color="#065f46", width=2.8),
+                    hovertemplate="<b>%{x}</b><br>5-WMA Kadar ILI Keseluruhan: <b>%{y:.2f}%</b><extra></extra>",
+                ))
+                fig_age_ili.add_trace(go.Scatter(
+                    x=me_labels, y=wk_df["Rate_gt18_MA5"], name="5-WMA Kadar ILI Dewasa >18 Tahun (%)",
+                    mode="lines", line=dict(color="#0284c7", width=2.0, dash="dashdot"),
+                    hovertemplate="<b>%{x}</b><br>5-WMA Kadar ILI >18 Thn: <b>%{y:.2f}%</b><extra></extra>",
+                ))
+                fig_age_ili.add_trace(go.Scatter(
+                    x=me_labels, y=[sm["rt25_alert"]] * len(me_labels),
+                    name=f"Paras Alert Keseluruhan 2025 (+1SD = {sm['rt25_alert']:.2f}%)",
+                    mode="lines", line=dict(color="#d97706", width=1.8, dash="dash"),
+                ))
+                fig_age_ili.update_layout(
+                    height=330, margin=dict(t=14, b=10, l=10, r=10),
+                    yaxis_title="Kadar Konsultasi ILI / OPD (%)",
+                    paper_bgcolor="rgba(255,255,255,0.78)", plot_bgcolor="rgba(255,255,255,0.55)",
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+                )
+                st.plotly_chart(fig_age_ili, use_container_width=True, key="sent_fig_age_ili_5wma")
+
+            with c_t2b:
+                st.markdown(
+                    build_graph_info_strip_html(
+                        "🏛️ Penanda Aras 5-WMA Kadar Konsultasi ILI (%) Merentas 5 KK Sentinel JKWPKL&P",
+                        "🏛️ Metodologi Perbandingan Antara Daerah (5 Klinik Sentinel JKWPKL&P)",
+                        "Membandingkan tren 5-WMA kadar konsultasi ILI di KK Cheras berbanding KK Kuala Lumpur, KK Batu Muda, KK Tanglin, dan KK Presint 9 (dikira semula secara langsung daripada 5 blok klinik).",
+                        "5-WMA Klinik_k(ME_w) = Purata 5-Minggu [ (Total ILI_k ÷ Total OPD_k) × 100% ]",
+                        (
+                            f"<b>Angka Semasa:</b> Kadar kumulatif KK Cheras = <b>{sm['overall_rate_26']:.2f}%</b> ({sm['sum_ili_26']:,} ILI / {sm['sum_opd_26']:,} OPD).<br>"
+                            f"<b>📌 Interpretasi:</b> KK Cheras mencatatkan kadar konsultasi klinikal ILI paling rendah antara 5 KK sentinel negeri — menandakan kepentingan mengekalkan sensitiviti saringan kes ILI di OPD."
+                        ),
+                    ),
+                    unsafe_allow_html=True,
+                )
+                df_all_cl = sent_analytics["df_clin_2026_all"]
+                fig_5kk = go.Figure()
+                palette_kk = {
+                    "KK CHERAS": ("#059669", 3.2, "solid"),
+                    "KK KUALA LUMPUR": ("#64748b", 1.9, "dash"),
+                    "KK BATU MUDA": ("#7c3aed", 1.9, "dot"),
+                    "KK TANGLIN": ("#d97706", 1.9, "dashdot"),
+                    "KK PRESINT 9": ("#0284c7", 1.9, "dash"),
+                    "JUMLAH 5 KK SENTINEL": ("#0f172a", 2.2, "solid"),
+                }
+                for kk_nm, grp_k in df_all_cl[df_all_cl["ME"] <= sent_analytics["max_me"]].groupby("Klinik", sort=False):
+                    g_s = grp_k.sort_values("ME")
+                    ma5_k = g_s["ILI_Rate_Pct"].rolling(5, min_periods=1).mean()
+                    col_k, lw_k, dsh_k = next(
+                        (v for k_pat, v in palette_kk.items() if k_pat in kk_nm.upper()),
+                        ("#475569", 1.8, "solid"),
+                    )
+                    fig_5kk.add_trace(go.Scatter(
+                        x=[f"ME{int(m):02d}" for m in g_s["ME"]],
+                        y=ma5_k,
+                        name=kk_nm,
+                        mode="lines",
+                        line=dict(color=col_k, width=lw_k, dash=dsh_k),
+                        hovertemplate=f"<b>{html.escape(kk_nm)}</b> (%{{x}})<br>5-WMA Kadar ILI: <b>%{{y:.2f}}%</b><extra></extra>",
+                    ))
+                fig_5kk.update_layout(
+                    height=330, margin=dict(t=14, b=10, l=10, r=10),
+                    yaxis_title="5-WMA Kadar Konsultasi ILI (%)",
+                    paper_bgcolor="rgba(255,255,255,0.78)", plot_bgcolor="rgba(255,255,255,0.55)",
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+                )
+                st.plotly_chart(fig_5kk, use_container_width=True, key="sent_fig_5kk_bench")
+
+            n_age_al = int((wk_df["AGE_Kes"].dropna() >= sm["age25_alert"]).sum())
+            st.markdown(
+                build_graph_info_strip_html(
+                    "🦠 Survelan Sindromik Acute Gastroenteritis (AGE) KK Cheras: Tren 5-WMA vs Paras Alert/Action Sejarah 2025",
+                    "🦠 Metodologi Survelan Sindromik Enterik (AGE) & Hubungan Wabak FWBD",
+                    "Memantau beban mingguan kes Acute Gastroenteritis (AGE) di KK Cheras sebagai penunjuk amaran awal wabak Keracunan Makanan (KRM), Norovirus, dan Rotavirus di komuniti/sekolah.",
+                    f"5-WMA AGE = Purata 5-Minggu Kes AGE  |  Alert 2025 (+1SD) = {sm['age25_alert']:.1f} kes  |  Action 2025 (+2SD) = {sm['age25_action']:.1f} kes",
+                    (
+                        f"<b>Angka Semasa:</b> Jumlah kumulatif AGE {curr_yr} = <b>{sm['sum_age_26']:,} kes</b>; sebanyak <b>{n_age_al} minggu</b> melepasi Paras Alert ({sm['age25_alert']:.1f} kes).<br>"
+                        f"<b>📌 Interpretasi:</b> Sebarang lonjakan kes mingguan AGE melepasi garis Alert memerlukan kesiapsiagaan segera Unit FWBD & saringan kluster institusi."
+                    ),
+                ),
+                unsafe_allow_html=True,
+            )
+            fig_age_s = go.Figure()
+            fig_age_s.add_trace(go.Bar(
+                x=me_labels, y=wk_df["AGE_Kes"], name="Kes Klinikal AGE Mingguan (KKC)",
+                marker_color="#99f6e4",
+                hovertemplate="<b>%{x}</b><br>Kes AGE KKC: <b>%{y:.0f} kes</b><extra></extra>",
+            ))
+            fig_age_s.add_trace(go.Scatter(
+                x=me_labels, y=wk_df["AGE_MA5"], name="5-WMA Kes AGE (KKC)",
+                mode="lines+markers", line=dict(color="#0f766e", width=2.8),
+                hovertemplate="<b>%{x}</b><br>5-WMA Kes AGE: <b>%{y:.1f} kes</b><extra></extra>",
+            ))
+            fig_age_s.add_trace(go.Scatter(
+                x=me_labels, y=[sm["age25_alert"]] * len(me_labels),
+                name=f"Paras Alert AGE 2025 (+1SD = {sm['age25_alert']:.1f})",
+                mode="lines", line=dict(color="#d97706", width=1.9, dash="dash"),
+            ))
+            fig_age_s.add_trace(go.Scatter(
+                x=me_labels, y=[sm["age25_action"]] * len(me_labels),
+                name=f"Paras Action AGE 2025 (+2SD = {sm['age25_action']:.1f})",
+                mode="lines", line=dict(color="#dc2626", width=1.9, dash="dashdot"),
+            ))
+            fig_age_s.update_layout(
+                height=290, margin=dict(t=14, b=10, l=10, r=10),
+                yaxis_title="Bilangan Kes AGE / Minggu",
+                paper_bgcolor="rgba(255,255,255,0.78)", plot_bgcolor="rgba(255,255,255,0.55)",
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+            )
+            st.plotly_chart(fig_age_s, use_container_width=True, key="sent_fig_age_5wma")
+        else:
+            st.info("Muat naik fail `RETEN SENTINEL ILI & AGE JKWPKL&P 2026.xlsx` untuk melihat graf tren 5-WMA mengikut umur (<18/>18), perbandingan 5 KK JKWPKL&P, dan survelan AGE.")
+
+    with st_tab3:
+        if has_lab:
+            df_pend_ik = sent_analytics["df_pending_ik"]
+            df_ik_sum = sent_analytics["df_ik_summary"]
+            df_sync = sent_analytics["df_sync_audit"]
+
+            ik_c1, ik_c2 = st.columns([0.95, 1.45])
+            with ik_c1:
+                st.markdown(
+                    build_ai_hover_card_html(
+                        "sent_ik_score_card",
+                        "🕵️ Papan Skor Penyelesaian Trace SIMKA Mengikut IK",
+                        df_to_styled_html_table(df_ik_sum),
+                        "🕵️ Audit Beban Kerja & Kadar Selesai Trace SIMKA (IK)",
+                        "Memantau bilangan sampel sentinel yang ditugaskan kepada setiap Inspektor Kesihatan (IK) serta baki keputusan yang masih belum ditrace di dalam sistem SIMKA.",
+                        "Kadar Selesai Trace (%) = (Bil. Keputusan Selesai ÷ Jumlah Sampel Ditugaskan) × 100%",
+                        f"<b>Jumlah Tunggakan Semasa:</b> <b>{sm['tot_pend']} sampel Pending</b> daripada {sm['tot_swabs']} sampel.",
+                    ),
+                    unsafe_allow_html=True,
+                )
+                if sm.get("n_unnamed_rows", 0) > 0:
+                    st.warning(
+                        f"⚠️ Dikesan **{sm['n_unnamed_rows']} baris tarikh persampelan tanpa nama pesakit** dalam helaian `linelisting` "
+                        "(dikecualikan secara automatik daripada pengangka POA supaya kiraan tepat). Sila semak baris terakhir buku kerja."
+                    )
+
+            with ik_c2:
+                if not df_pend_ik.empty:
+                    ik_opts = ["Semua IK Bertugas"] + sorted(df_pend_ik["IK Bertugas (Trace SIMKA)"].unique().tolist())
+                    sel_ik_f = st.selectbox("🔎 Tapis Senarai Sampel Pending Mengikut IK:", options=ik_opts, key="sent_ik_pend_filter")
+                    df_p_view = (
+                        df_pend_ik
+                        if sel_ik_f == "Semua IK Bertugas"
+                        else df_pend_ik[df_pend_ik["IK Bertugas (Trace SIMKA)"] == sel_ik_f].copy()
+                    )
+                    pend_badges = {"Status SIMKA": {"PENDING TRACE": ("#fef3c7", "#92400e")}}
+                    st.markdown(
+                        build_ai_hover_card_html(
+                            "sent_ik_pend_tbl_card",
+                            f"⏳ Senarai Sampel Menunggu IK Trace Keputusan SIMKA ({len(df_p_view)} Sampel)",
+                            df_to_styled_html_table(df_p_view, badge_cols=pend_badges),
+                            "⏳ Senarai Tindakan Segera Trace SIMKA",
+                            "Menyenaraikan pesakit sentinel yang telah diambil swab di KK Cheras tetapi masih berstatus 'Pending' dalam lajur KEPUTUSAN (sumber: SIMKA).",
+                            "Tindakan IK: Semak No. KP / Nama di portal SIMKA → Kemas kini keputusan dalam Reten Sentinel",
+                            f"<b>Paparan Semasa:</b> <b>{len(df_p_view)} sampel</b> menunggu kemas kini keputusan makmal.",
+                        ),
+                        unsafe_allow_html=True,
+                    )
+                    st.download_button(
+                        "📥 Muat Turun Senarai Tugasan Trace SIMKA IK (.CSV)",
+                        data=df_to_excel_safe_csv_bytes(df_p_view),
+                        file_name=f"Senarai_Pending_Trace_SIMKA_IK_{curr_yr}.csv",
+                        mime="text/csv",
+                        key="dl_sent_ik_pend_csv",
+                        use_container_width=True,
+                    )
+                else:
+                    st.success("🎉 Tiada tunggakan! Kesemua sampel sentinel telah selesai ditrace keputusan SIMKA oleh IK.")
+
+            if not df_sync.empty:
+                n_cov_miss = int(((df_sync["Keputusan SIMKA"] == "COVID-19") & (df_sync["Status Sync"] != "TELAH SYNC")).sum())
+                n_sync_ok = int((df_sync["Status Sync"] == "TELAH SYNC").sum())
+                sync_badges = {
+                    "Status Sync": {
+                        "TELAH SYNC": ("#dcfce7", "#166534"),
+                        "SEMAK NOTIFIKASI e-NOTIS": ("#fee2e2", "#991b1b"),
+                        "BELUM DALAM IN-HOUSE": ("#fef3c7", "#92400e"),
+                    }
+                }
+                st.markdown(
+                    build_ai_hover_card_html(
+                        "sent_enotis_sync_card",
+                        f"🔗 Audit Penyelarasan Kes Positif SIMKA ({len(df_sync)} Kes) vs Pangkalan Data e-Notis & In-House (Padanan No. KP)",
+                        df_to_styled_html_table(df_sync.head(25), badge_cols=sync_badges),
+                        "🔗 Metodologi Padanan Silang No. KP (Reten Sentinel × ENOTIS × In-House CDC)",
+                        "Memadankan No. KP setiap sampel positif SIMKA (khususnya COVID-19 yang wajib dinotifikasi ≤24 jam di bawah Akta 342 serta Influenza A/B) terhadap rekod kes dalam ENOTIS dan helaian SURVELAN/ZOONOSIS.",
+                        "Padanan = Digit No. KP 12-angka (termasuk pemulihan sifar hadapan) wujud dalam ENOTIS ∪ In-House",
+                        (
+                            f"<b>Angka Semasa:</b> <b>{n_sync_ok}/{len(df_sync)} kes positif</b> ditemui dalam pangkalan data utama; "
+                            f"<b>{n_cov_miss} kes positif COVID-19</b> perlu disemak status notifikasi e-Notis.<br>"
+                            f"<b>📌 Interpretasi:</b> Menutup jurang pelaporan antara makmal SIMKA KK Cheras dengan sistem e-Notifikasi daerah."
+                        ),
+                    ),
+                    unsafe_allow_html=True,
+                )
+                st.download_button(
+                    "📥 Muat Turun Audit Penyelarasan Kes Positif SIMKA vs e-Notis (.CSV)",
+                    data=df_to_excel_safe_csv_bytes(df_sync),
+                    file_name=f"Audit_Sync_Positif_SIMKA_eNotis_{curr_yr}.csv",
+                    mime="text/csv",
+                    key="dl_sent_sync_enotis_csv",
+                    use_container_width=True,
+                )
+        else:
+            st.info("Muat naik fail `RETEN SENTINEL 2026.xlsx` untuk mengaktifkan senarai tugasan IK trace SIMKA dan audit padanan e-Notis.")
+
+    with st_tab4:
+        if has_lab:
+            qa_c1, qa_c2 = st.columns(2)
+            with qa_c1:
+                st.markdown(
+                    build_graph_info_strip_html(
+                        "🧬 Audit Kualiti Pemilihan Sampel Mengikut Umur (<18 vs ≥18 Tahun — POA Survelan 3.2a)",
+                        "🧬 Metodologi Indeks Representasi Persampelan (POA Survelan 3.2a & 3.2b)",
+                        "Menilai sama ada agihan umur sampel swab yang diambil di KK Cheras seimbang dengan beban sebenar kes klinikal ILI dan kadar hasil positif makmal SIMKA.",
+                        "Indeks Liputan Swab (<18) = % Sampel Swab <18 Tahun ÷ % Kes Klinikal ILI <18 Tahun (Sasaran Seimbang ≈ 1.00)",
+                        (
+                            f"<b>Angka Semasa:</b> Kanak-kanak <18 tahun menyumbang <b>{sm['clin_lt18_share']:.1f}%</b> kes klinikal ILI dan menghasilkan kadar positif tertinggi (<b>{sm['pos_yield_lt18']:.1f}%</b> vs dewasa <b>{sm['pos_yield_gt18']:.1f}%</b>), "
+                            f"tetapi hanya menerima <b>{sm['swab_lt18_share']:.1f}%</b> sampel swab (Indeks = <b>{sm['rep_index_lt18']:.2f}</b>).<br>"
+                            f"<b>📌 Interpretasi:</b> Menambah perkadaran swab pesakit <18 tahun semasa taklimat pengukuhan ILI (POA 3.2b) akan meningkatkan kepekaan pengesanan awal kluster sekolah."
+                        ),
+                    ),
+                    unsafe_allow_html=True,
+                )
+                cats_ag = ["Kanak-Kanak & Remaja (<18 Thn)", "Dewasa & Warga Emas (≥18 Thn)"]
+                clin_sh = [sm["clin_lt18_share"], round(100.0 - sm["clin_lt18_share"], 1)] if has_clin else [0.0, 0.0]
+                swab_sh = [sm["swab_lt18_share"], round(100.0 - sm["swab_lt18_share"], 1)]
+                pos_sh = [sm["pos_yield_lt18"], sm["pos_yield_gt18"]]
+
+                fig_qa = go.Figure()
+                if has_clin:
+                    fig_qa.add_trace(go.Bar(x=cats_ag, y=clin_sh, name="% Beban Kes Klinikal ILI (Reten)", marker_color="#0d9488", text=[f"{v:.1f}%" for v in clin_sh], textposition="outside"))
+                fig_qa.add_trace(go.Bar(x=cats_ag, y=swab_sh, name="% Agihan Sampel Swab Diambil", marker_color="#6ee7b7", text=[f"{v:.1f}%" for v in swab_sh], textposition="outside"))
+                fig_qa.add_trace(go.Bar(x=cats_ag, y=pos_sh, name="% Kadar Positif Makmal SIMKA", marker_color="#dc2626", text=[f"{v:.1f}%" for v in pos_sh], textposition="outside"))
+                fig_qa.update_yaxes(range=[0, 92], title="Peratus (%)")
+                fig_qa.update_layout(
+                    barmode="group", height=320, margin=dict(t=14, b=10, l=10, r=10),
+                    paper_bgcolor="rgba(255,255,255,0.78)", plot_bgcolor="rgba(255,255,255,0.55)",
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+                )
+                st.plotly_chart(fig_qa, use_container_width=True, key="sent_fig_age_quality")
+
+            with qa_c2:
+                df_dow = sent_analytics["df_dow"]
+                st.markdown(
+                    build_graph_info_strip_html(
+                        f"📅 Corak Hari Persampelan Mingguan KK Cheras (Isnin–Selasa = {sm['mon_tue_pct']:.1f}%)",
+                        "📅 Analisis Ketahanan Kuota 15 Sampel Terhadap Cuti Umum Awal Minggu",
+                        "Menganalisis taburan hari pengambilan sampel sentinel bagi mengenal pasti risiko kekurangan kuota 15 sampel apabila cuti umum jatuh pada hari Isnin dan Selasa.",
+                        "% Tumpuan Awal Minggu = [ (Sampel Isnin + Sampel Selasa) ÷ Jumlah Sampel ] × 100%",
+                        (
+                            f"<b>Angka Semasa:</b> Sebanyak <b>{sm['mon_tue_pct']:.1f}%</b> sampel diambil pada hari Isnin & Selasa.<br>"
+                            f"<b>📌 Interpretasi:</b> Strategi awal minggu memastikan kuota 15 sampel cepat penuh, namun memerlukan jadual ganti automatik pada Rabu–Jumaat pada minggu cuti perayaan (seperti ME07 = 9/15)."
+                        ),
+                    ),
+                    unsafe_allow_html=True,
+                )
+                fig_dow = go.Figure(go.Bar(
+                    x=df_dow["Hari"],
+                    y=df_dow["Bil_Sampel"],
+                    marker_color=["#059669" if h in ("Isnin", "Selasa") else "#5eead4" for h in df_dow["Hari"]],
+                    text=df_dow["Bil_Sampel"],
+                    textposition="outside",
+                    hovertemplate="<b>%{x}</b><br>Jumlah Sampel Diambil: <b>%{y} sampel</b><extra></extra>",
+                ))
+                fig_dow.update_yaxes(range=[0, max(int(df_dow["Bil_Sampel"].max() or 10) + 45, 50)], title="Bilangan Sampel")
+                fig_dow.update_layout(
+                    height=320, margin=dict(t=14, b=10, l=10, r=10),
+                    paper_bgcolor="rgba(255,255,255,0.78)", plot_bgcolor="rgba(255,255,255,0.55)",
+                )
+                st.plotly_chart(fig_dow, use_container_width=True, key="sent_fig_dow_dist")
+
+            df_lok_h = sent_analytics["df_lok_hotspots"]
+            if not df_lok_h.empty:
+                lok_named = df_lok_h[~df_lok_h["Zon_Lokaliti"].isin(["LAIN-LAIN LOKALITI KL", "TIADA ALAMAT", "LUAR DAERAH (SELANGOR/LAIN)"])].head(10).iloc[::-1]
+                lh_1, lh_2 = st.columns([1.05, 1.35])
+                with lh_1:
+                    st.markdown(
+                        build_graph_info_strip_html(
+                            f"📍 Top 10 Zon Lokaliti Kediaman Sampel Positif Sentinel PK Cheras (Bertingkat: {sm['highrise_pct']:.1f}%)",
+                            "📍 Metodologi Pemetaan Alamat Pesakit Sentinel ke Lokaliti PK Cheras",
+                            "Menghurai ruangan ALAMAT dalam Reten Sentinel menggunakan kamus 85 lokaliti PK Cheras untuk mengesan takungan komuniti Influenza & COVID-19 sebelum merebak ke sekolah.",
+                            "Kadar Positif Lokaliti (%) = (Sampel Positif SIMKA di Lokaliti ÷ Jumlah Sampel Swab Lokaliti) × 100%",
+                            (
+                                f"<b>Angka Semasa:</b> <b>{sm['highrise_pct']:.1f}%</b> pesakit sentinel tinggal di bangunan bertingkat (PPR/Flat/Kondominium).<br>"
+                                f"<b>📌 Interpretasi:</b> Lokaliti perumahan padat dengan bilangan positif tertinggi wajar diberi tumpuan promosi kesihatan & pemantauan kluster."
+                            ),
+                        ),
+                        unsafe_allow_html=True,
+                    )
+                    if not lok_named.empty:
+                        fig_lh = go.Figure()
+                        fig_lh.add_trace(go.Bar(
+                            y=lok_named["Zon_Lokaliti"], x=lok_named["Jumlah_Sampel"],
+                            orientation="h", name="Jumlah Sampel Diambil", marker_color="#a7f3d0",
+                        ))
+                        fig_lh.add_trace(go.Bar(
+                            y=lok_named["Zon_Lokaliti"], x=lok_named["Jumlah_Positif"],
+                            orientation="h", name="Positif SIMKA", marker_color="#dc2626",
+                        ))
+                        fig_lh.update_layout(
+                            barmode="overlay", height=320, margin=dict(t=14, b=10, l=10, r=10),
+                            xaxis_title="Bilangan Sampel Sentinel",
+                            paper_bgcolor="rgba(255,255,255,0.78)", plot_bgcolor="rgba(255,255,255,0.55)",
+                            legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+                        )
+                        st.plotly_chart(fig_lh, use_container_width=True, key="sent_fig_lok_hotspot")
+
+                with lh_2:
+                    st.markdown(
+                        build_ai_hover_card_html(
+                            "sent_lok_tbl_card",
+                            "🏘️ Jadual Taburan Lokaliti & Kediaman Bertingkat Sampel Sentinel KKC",
+                            df_to_styled_html_table(df_lok_h.head(15)),
+                            "🏘️ Perincian Virologi Mengikut Zon Lokaliti Kediaman",
+                            "Menunjukkan pecahan Influenza A, Influenza B, COVID-19, serta bilangan kediaman bertingkat (PPR/Flat/Kondo) bagi setiap zon lokaliti.",
+                            "Kediaman Bertingkat dikesan melalui corak alamat BLOK / PPR / FLAT / KONDO / [Blok-Tingkat-Unit]",
+                            f"<b>Jumlah Zon Dikesan:</b> <b>{len(df_lok_h)} kategori zon lokaliti</b>.",
+                        ),
+                        unsafe_allow_html=True,
+                    )
+                    st.download_button(
+                        "📥 Muat Turun Taburan Lokaliti Sampel Sentinel (.CSV)",
+                        data=df_to_excel_safe_csv_bytes(df_lok_h),
+                        file_name=f"Hotspot_Lokaliti_Sentinel_PKC_{curr_yr}.csv",
+                        mime="text/csv",
+                        key="dl_sent_lok_csv",
+                        use_container_width=True,
+                    )
+        else:
+            st.info("Muat naik fail `RETEN SENTINEL 2026.xlsx` untuk melihat audit kualiti pemilihan sampel (<18 vs ≥18) dan peta hotspot lokaliti.")
 def render_poa_cawangan_survelan_2026_scorecard(
     df_all_cases,
     df_ob_eval,
@@ -1876,6 +3230,29 @@ def render_poa_cawangan_survelan_2026_scorecard(
     Merangkumi kesemua 18 Indikator Tanggungjawab PKD (+ 5 Indikator Rujukan JKN/PKTT = 23 Indikator Penuh)
     merentas 4 Bidang Utama tanpa memerlukan sebarang perubahan pada fail Excel.
     """
+    with st.expander("🧪 Muat Naik Fail Reten Sentinel (`RETEN SENTINEL 2026.xlsx` & `RETEN SENTINEL ILI & AGE JKWPKL&P 2026.xlsx`) — atau seret terus ke muat naik utama di atas", expanded=False):
+        extra_sent_files = st.file_uploader(
+            "Seret & lepas kedua-dua fail Excel Reten Sentinel di sini:",
+            type=["xlsx", "xls"],
+            accept_multiple_files=True,
+            key="sent_inline_uploader_2026",
+        )
+    sent_bundle = load_sentinel_surveillance_bundle(
+        top_uploaded_files=globals().get("uploaded_files"),
+        extra_sentinel_files=extra_sent_files,
+    )
+    sent_analytics = compute_sentinel_integrated_analytics(
+        sent_bundle,
+        df_all_cases=df_all_cases,
+        df_ob_eval=df_ob_eval,
+        privacy_on=privacy_on,
+    )
+    render_sentinel_surveillance_hub(sent_bundle, sent_analytics, curr_yr=curr_yr)
+    sent_meta = sent_analytics.get("meta", {})
+    if sent_meta.get("has_lab") and sent_meta.get("quota_den", 0) > 0:
+        st.session_state["ps26_3_1_ili_sent"] = int(sent_meta["tot_swabs"])
+        st.session_state["ps26_3_1_ili_exp"] = int(sent_meta["quota_den"])
+
     st.markdown("---")
     st.subheader("🛡️ Kad Skor Lengkap POA Cawangan Survelan 2026 (18 Indikator PKD • 4 Bidang Utama)")
     st.caption(
@@ -2134,8 +3511,7 @@ def render_poa_cawangan_survelan_2026_scorecard(
     ili_s = int(st.session_state.get("ps26_3_1_ili_sent", 0))
     ili_e = max(int(st.session_state.get("ps26_3_1_ili_exp", 15)), 1)
     ili_p = min((ili_s / ili_e) * 100.0, 100.0)
-    _add_ind("3.1", "Bidang 3: Survelan Penyakit", "Klinik Sentinel ILI menghantar 15 sampel ILI setiap minggu", "Log Sentinel", f"{ili_s}/{ili_e} sampel", ili_p, "90.0%", "80.0%", ili_p >= 90.0, "PKD / JKN", True)
-
+    _add_ind("3.1", "Bidang 3: Survelan Penyakit", "Klinik Sentinel ILI menghantar 15 sampel ILI setiap minggu", "Automatik (Reten Sentinel)" if sent_meta.get("has_lab") else "Log Sentinel", f"{ili_s}/{ili_e} sampel", ili_p, "90.0%", "80.0%", ili_p >= 90.0, "PKD / JKN", True)
     ili_aud_n = int(st.session_state.get("ps26_3_2a_ili_aud_n", 1))
     ili_aud_sk = float(st.session_state.get("ps26_3_2a_ili_aud_skor", 90.0))
     _add_ind("3.2a", "Bidang 3: Survelan Penyakit", "Audit Survelan ILI dijalankan di KK Sentinel oleh PKD (≥1/PKD)", "Audit PKD", f"{ili_aud_n}/1 audit ({ili_aud_sk:.0f}%)", ili_aud_sk if ili_aud_n >= 1 else 0.0, "1/PKD (100%)", "≥70.0%", (ili_aud_n >= 1 and ili_aud_sk >= 70.0), "PKD / JKN", True)
@@ -2343,6 +3719,19 @@ def extract_premise_or_locality(lok_val, addr_val, work_val=""):
 def standardize_enotis_df(df_raw, source_tag="ENOTIS"):
     df = df_raw.copy()
     df.columns = [str(c).strip() for c in df.columns]
+
+    if "Diagnosis" not in df.columns and "DIAGNOSIS" not in [c.upper() for c in df.columns]:
+        _dummy = pd.DataFrame({
+            "Notifikasi no": ["0"],
+            "Diagnosis": ["HFMD"],
+            "Sub Diagnosis": [""],
+            "Tkh Input Notifikasi": [pd.Timestamp("2026-01-01")],
+            "Tkh Notifikasi": [pd.Timestamp("2026-01-01")],
+            "Tarikh Diagnosis": [pd.Timestamp("2026-01-01")],
+            "Tarikh Onset": [pd.Timestamp("2026-01-01")],
+            "Tkh Daftar": [pd.Timestamp("2026-01-01")],
+        })
+        return standardize_enotis_df(_dummy, source_tag=source_tag).iloc[0:0].copy()
 
     n_rows = len(df)
     notif_col = "Notifikasi no" if "Notifikasi no" in df.columns else ("Notifikasi No" if "Notifikasi No" in df.columns else None)
