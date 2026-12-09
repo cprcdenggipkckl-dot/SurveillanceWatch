@@ -7475,6 +7475,596 @@ def _sw_enrich_plotly_figure(fig, hud_id):
     return fig, True
 
 
+st.markdown(
+    """
+    <style>
+    .sw-crit-interp-box {
+        background: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(240, 253, 244, 0.92) 100%);
+        border: 1px solid rgba(13, 148, 136, 0.28);
+        border-left: 5px solid #059669;
+        border-radius: 12px;
+        padding: 10px 14px;
+        margin: -6px 0 16px 0;
+        box-shadow: 0 8px 20px -10px rgba(6, 78, 59, 0.14);
+    }
+    .sw-crit-hdr {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding-bottom: 6px;
+        margin-bottom: 6px;
+        border-bottom: 1px dashed rgba(13, 148, 136, 0.25);
+        font-size: 0.82rem;
+        color: #042f2e;
+    }
+    .sw-crit-badge {
+        border: 1px solid;
+        border-radius: 999px;
+        padding: 2px 10px;
+        font-size: 0.71rem;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+    }
+    .sw-crit-body {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 0.78rem;
+        line-height: 1.42;
+        color: #1e293b;
+    }
+    .sw-crit-body b {
+        color: #064e3b;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+def _sw_build_critical_interpretation_html(fig, chart_key=""):
+    """
+    Menjana Panel Ulasan Analitikal Kritikal & Implikasi Tindakan Kesihatan Awam secara deterministik
+    di bahagian bawah setiap graf Plotly (tanpa menutup sebarang visual graf).
+    """
+    if fig is None or not hasattr(fig, "data") or len(fig.data) == 0:
+        return ""
+
+    if any(getattr(tr, "type", "") in ("scattermapbox", "choroplethmapbox", "scattergeo", "choropleth") for tr in fig.data):
+        return ""
+
+    ck = str(chart_key or "").lower()
+    barmode = getattr(fig.layout, "barmode", None) or "group"
+    y_title = str(getattr(getattr(fig.layout, "yaxis", None), "title", None) and getattr(fig.layout.yaxis.title, "text", "") or "")
+    x_title = str(getattr(getattr(fig.layout, "xaxis", None), "title", None) and getattr(fig.layout.xaxis.title, "text", "") or "")
+
+    # --- 1. MATRIKS HABA (HEATMAP: Tingkat x Blok ATAU Matriks Korelasi Pearson) ---
+    heat_traces = [tr for tr in fig.data if getattr(tr, "type", "") == "heatmap"]
+    if heat_traces:
+        ht = heat_traces[0]
+        z_arr = np.array(ht.z, dtype=float) if getattr(ht, "z", None) is not None else np.array([[]])
+        x_lbls = list(ht.x) if getattr(ht, "x", None) is not None else []
+        y_lbls = list(ht.y) if getattr(ht, "y", None) is not None else []
+        if z_arr.size == 0 or np.all(np.isnan(z_arr)):
+            return ""
+
+        is_corr_mat = (
+            ("corr" in ck)
+            or (np.nanmin(z_arr) < 0)
+            or (
+                z_arr.shape[0] == z_arr.shape[1]
+                and np.nanmax(z_arr) <= 1.0001
+                and np.allclose(np.diag(z_arr), 1.0, equal_nan=True)
+            )
+        )
+        if is_corr_mat and z_arr.shape[0] >= 2:
+            best_pair, best_r = ("-", "-"), 0.0
+            for i_r in range(z_arr.shape[0]):
+                for j_c in range(i_r + 1, z_arr.shape[1]):
+                    rv = z_arr[i_r, j_c]
+                    if pd.notna(rv) and abs(rv) > abs(best_r):
+                        best_r = float(rv)
+                        r_nm = str(y_lbls[i_r]) if i_r < len(y_lbls) else f"Siri {i_r+1}"
+                        c_nm = str(x_lbls[j_c]) if j_c < len(x_lbls) else f"Siri {j_c+1}"
+                        best_pair = (r_nm, c_nm)
+            abs_r = abs(best_r)
+            sev_lbl, sev_bg, sev_fg, sev_bd = (
+                ("🟠 KO-SIRKULASI AKTIF", "#fffbeb", "#92400e", "#f59e0b")
+                if abs_r >= 0.45
+                else ("🟢 BEBAS / TERKAWAL", "#ecfdf5", "#065f46", "#10b981")
+            )
+            f_stat = f"Pasangan korelasi paling dominan ialah <b>{html.escape(best_pair[0])} × {html.escape(best_pair[1])}</b> dengan pekali Pearson <b>r = {best_r:+.2f}</b>."
+            f_diag = (
+                f"Nilai <b>|r| = {abs_r:.2f}</b> menunjukkan "
+                + (
+                    "pergerakan beban kes serentak (kemungkinan ko-transmisi bermusim atau faktor risiko institusi sepunya)."
+                    if best_r >= 0.45
+                    else ("hubungan songsang antara sub-unit." if best_r <= -0.45 else "corak penularan bergerak secara bebas tanpa lonjakan serentak merentas sub-unit.")
+                )
+            )
+            f_act = "Selaraskan jadual pasukan siasatan lapangan merentas sub-unit yang berkorelasi positif tinggi supaya kapasiti PPKP tidak terbeban pada minggu puncak yang sama."
+        else:
+            tot_hm = float(np.nansum(z_arr))
+            max_idx = np.unravel_index(int(np.nanargmax(z_arr)), z_arr.shape)
+            max_v = float(z_arr[max_idx])
+            flr_nm = str(y_lbls[max_idx[0]]) if max_idx[0] < len(y_lbls) else f"Aras {max_idx[0]+1}"
+            blk_nm = str(x_lbls[max_idx[1]]) if max_idx[1] < len(x_lbls) else f"Blok {max_idx[1]+1}"
+            col_sums = np.nansum(z_arr, axis=0)
+            dom_blk_i = int(np.argmax(col_sums)) if col_sums.size > 0 else 0
+            dom_blk_nm = str(x_lbls[dom_blk_i]) if dom_blk_i < len(x_lbls) else "Utama"
+            dom_blk_pct = (float(col_sums[dom_blk_i]) / max(tot_hm, 1.0)) * 100.0
+            active_cells = int(np.sum(z_arr > 0))
+            sev_lbl, sev_bg, sev_fg, sev_bd = (
+                ("🔴 KLUSTER MIKRO-MENEGAK", "#fef2f2", "#991b1b", "#dc2626")
+                if max_v >= 3 or dom_blk_pct >= 60.0
+                else ("🟠 TUMPUAN ARAS", "#fffbeb", "#92400e", "#f59e0b")
+            )
+            f_stat = (
+                f"Jumlah <b>{int(round(tot_hm))} kes</b> tersebar merentas <b>{active_cells} sel (Blok × Tingkat)</b>; "
+                f"sel tertinggi ialah <b>{html.escape(blk_nm)} • {html.escape(flr_nm)} ({int(round(max_v))} kes)</b>."
+            )
+            f_diag = (
+                f"<b>{html.escape(dom_blk_nm)}</b> menyumbang <b>{dom_blk_pct:.1f}%</b> daripada keseluruhan kes bertingkat — "
+                + (
+                    "menunjukkan corak penularan menegak tertumpu (berkemungkinan melalui titik sentuhan bersama seperti lif, tangga, atau pengudaraan koridor)."
+                    if dom_blk_pct >= 55.0
+                    else "menunjukkan taburan kes berselerak merentas beberapa blok kediaman."
+                )
+            )
+            f_act = f"Fokuskan saringan kontak rapat, pendidikan kesihatan, dan disinfeksi permukaan sentuhan tinggi di {html.escape(dom_blk_nm)} (khususnya sekitar {html.escape(flr_nm)})."
+
+        return (
+            f'<div class="sw-crit-interp-box" style="border-left-color:{sev_bd};">'
+            f'<div class="sw-crit-hdr">'
+            f'<span>🧠 <b>Ulasan Analitikal Kritikal & Implikasi Tindakan</b></span>'
+            f'<span class="sw-crit-badge" style="background:{sev_bg};color:{sev_fg};border-color:{sev_bd};">{sev_lbl}</span>'
+            f"</div>"
+            f'<div class="sw-crit-body">'
+            f"<div>📊 <b>Dapatan Matriks:</b> {f_stat}</div>"
+            f"<div>🩺 <b>Diagnosis Kritikal:</b> {f_diag}</div>"
+            f"<div>⚡ <b>Syor Tindakan:</b> {f_act}</div>"
+            f"</div></div>"
+        )
+
+    # --- 2. CARTA PAI / DONUT ---
+    pie_traces = [tr for tr in fig.data if getattr(tr, "type", "") == "pie"]
+    if pie_traces:
+        pt = pie_traces[0]
+        lbls = [str(x) for x in (getattr(pt, "labels", None) or [])]
+        vals = [float(v) for v in (getattr(pt, "values", None) or []) if v is not None]
+        if not vals or sum(vals) <= 0:
+            return ""
+        tot_p = sum(vals)
+        pairs = sorted(zip(lbls, vals), key=lambda x: x[1], reverse=True)
+        top_l, top_v = pairs[0]
+        top_pct = (top_v / tot_p) * 100.0
+        top2_pct = (sum(v for _, v in pairs[:2]) / tot_p) * 100.0
+        sev_lbl, sev_bg, sev_fg, sev_bd = (
+            ("🟠 DOMINASI TERTUMPU", "#fffbeb", "#92400e", "#f59e0b")
+            if top_pct >= 55.0
+            else ("🟢 AGIHAN SEIMBANG", "#ecfdf5", "#065f46", "#10b981")
+        )
+        return (
+            f'<div class="sw-crit-interp-box" style="border-left-color:{sev_bd};">'
+            f'<div class="sw-crit-hdr">'
+            f'<span>🧠 <b>Ulasan Analitikal Kritikal & Implikasi Tindakan</b></span>'
+            f'<span class="sw-crit-badge" style="background:{sev_bg};color:{sev_fg};border-color:{sev_bd};">{sev_lbl}</span>'
+            f"</div>"
+            f'<div class="sw-crit-body">'
+            f"<div>📊 <b>Dapatan Komposisi:</b> Daripada keseluruhan <b>{int(round(tot_p)):,} rekod</b> ({len(pairs)} kategori), <b>{html.escape(top_l)}</b> mendominasi pada <b>{top_pct:.1f}% ({int(round(top_v)):,})</b>, manakala 2 kategori teratas merangkumi <b>{top2_pct:.1f}%</b>.</div>"
+            f"<div>🩺 <b>Diagnosis Kritikal:</b> {'Beban kes sangat tertumpu pada satu kumpulan utama (kepekatan Pareto tinggi), menandakan risiko penularan khusus kumpulan/saluran.' if top_pct >= 55.0 else 'Beban tersebar merentas beberapa kategori tanpa satu punca tunggal yang memonopoli keseluruhan kes.'}</div>"
+            f"<div>⚡ <b>Syor Tindakan:</b> Utamakan peruntukan masa siasatan & intervensi sasaran kepada kumpulan <b>{html.escape(top_l)}</b> untuk impak penurunan beban kes paling pantas.</div>"
+            f"</div></div>"
+        )
+
+    # --- 3. EKSTRAK SEMUA SIRI BAR & GARISAN ---
+    parsed_traces = []
+    for t_i, tr in enumerate(fig.data):
+        t_type = getattr(tr, "type", "")
+        if t_type not in ("bar", "scatter", "scattergl"):
+            continue
+        is_h = (t_type == "bar") and (getattr(tr, "orientation", "v") == "h")
+        rc = tr.y if is_h else tr.x
+        rv = tr.x if is_h else tr.y
+        cats = [str(c) for c in (list(rc) if rc is not None else [])]
+        raw_v = list(rv) if rv is not None else []
+        old_ht = str(getattr(tr, "hovertemplate", None) or "")
+        ex_cd = getattr(tr, "customdata", None)
+
+        vals = []
+        for idx_v, v in enumerate(raw_v):
+            if (
+                ex_cd is not None
+                and idx_v < len(ex_cd)
+                and not isinstance(ex_cd[idx_v], (list, tuple, dict, np.ndarray))
+                and "%{customdata}" in old_ht
+            ):
+                try:
+                    vals.append(float(ex_cd[idx_v]))
+                    continue
+                except Exception:
+                    pass
+            try:
+                vals.append(float(v) if v is not None else np.nan)
+            except Exception:
+                vals.append(np.nan)
+
+        t_nm = re.sub(r"<[^>]+>", "", str(getattr(tr, "name", None) or f"Siri {t_i+1}")).strip()
+        valid_v = np.array([v for v in vals if pd.notna(v)], dtype=float)
+        if len(valid_v) == 0:
+            continue
+
+        is_ref_line = (t_type != "bar") and (
+            len(set(np.round(valid_v, 4))) == 1
+            and any(k in t_nm.upper() for k in ["SASARAN", "KUOTA", "ALERT", "ACTION", "EPID", "AMBANG", "PURATA"])
+        )
+        is_ma_line = (t_type != "bar") and any(k in t_nm.upper() for k in ["5-WMA", "MOVING", "MA5", "PURATA BERGERAK", "RAMALAN", "UNJURAN"])
+        parsed_traces.append({
+            "name": t_nm,
+            "type": t_type,
+            "is_h": is_h,
+            "cats": cats,
+            "vals": vals,
+            "valid": valid_v,
+            "is_ref": is_ref_line,
+            "is_ma": is_ma_line,
+        })
+
+    if not parsed_traces:
+        return ""
+
+    data_traces = [t for t in parsed_traces if not t["is_ref"]] or parsed_traces
+    ref_traces = [t for t in parsed_traces if t["is_ref"]]
+    bar_traces = [t for t in data_traces if t["type"] == "bar"]
+    ma_traces = [t for t in data_traces if t["is_ma"]]
+
+    prim = bar_traces[0] if bar_traces else data_traces[0]
+    is_chrono = sum(1 for c in prim["cats"][:6] if _sw_is_chronological_label(c)) >= max(1, min(len(prim["cats"][:6]), 2))
+
+    if barmode == "stack" and len(bar_traces) > 1:
+        stack_totals_map, cat_order = {}, []
+        for bt in bar_traces:
+            for c_k, v_k in zip(bt["cats"], bt["vals"]):
+                if c_k not in stack_totals_map:
+                    stack_totals_map[c_k] = 0.0
+                    cat_order.append(c_k)
+                if pd.notna(v_k):
+                    stack_totals_map[c_k] += float(v_k)
+        agg_cats = cat_order
+        agg_vals = [stack_totals_map[c] for c in agg_cats]
+    else:
+        agg_cats = [c for c, v in zip(prim["cats"], prim["vals"]) if pd.notna(v)]
+        agg_vals = [float(v) for v in prim["vals"] if pd.notna(v)]
+
+    arr = np.array(agg_vals, dtype=float)
+    if len(arr) == 0:
+        return ""
+
+    ax_txt = x_title if prim["is_h"] else y_title
+    is_pct = ("%" in ax_txt) or ("%" in prim["name"]) or any(k in prim["name"].upper() for k in ["KADAR", "PENCAPAIAN", "POSITIVITI"])
+    u_sym = "%" if is_pct else ""
+
+    n_pts = len(arr)
+    v_sum = float(np.sum(arr))
+    v_mean = float(np.mean(arr))
+    v_med = float(np.median(arr))
+    v_std = float(np.std(arr, ddof=1)) if n_pts > 1 else 0.0
+    max_i, min_i = int(np.argmax(arr)), int(np.argmin(arr))
+    max_c, max_v = agg_cats[max_i], float(arr[max_i])
+    min_c, min_v = agg_cats[min_i], float(arr[min_i])
+
+    def _fmt(val):
+        if is_pct:
+            return f"{val:.2f}%" if abs(val) < 10 else f"{val:.1f}%"
+        if abs(val - round(val)) < 1e-6:
+            return f"{int(round(val)):,}"
+        return f"{val:,.1f}"
+
+    sev_lbl, sev_bg, sev_fg, sev_bd = ("🟢 TERKAWAL & STABIL", "#ecfdf5", "#065f46", "#10b981")
+    stat_line, trend_line, diag_line, act_line = "", "", "", ""
+
+    if "sent_fig_quota_stack" in ck:
+        tr_by_nm = {t["name"].upper(): dict(zip(t["cats"], t["vals"])) for t in bar_traces}
+        inf_a_tot = int(sum(v for v in tr_by_nm.get("POSITIF INFLUENZA A", {}).values() if pd.notna(v)))
+        inf_b_tot = int(sum(v for v in tr_by_nm.get("POSITIF INFLUENZA B", {}).values() if pd.notna(v)))
+        cov_tot = int(sum(v for v in tr_by_nm.get("POSITIF COVID-19 / RSV", {}).values() if pd.notna(v)))
+        pend_map = next((mp for nm_k, mp in tr_by_nm.items() if "PENDING" in nm_k), {})
+        pend_tot = int(sum(v for v in pend_map.values() if pd.notna(v)))
+        pos_tot = inf_a_tot + inf_b_tot + cov_tot
+        done_tot = int(round(v_sum)) - pend_tot
+        wks_met = int(np.sum(arr >= 15))
+        under_wks = [c for c, v in zip(agg_cats, arr) if v < 15]
+        pos_rate_overall = (pos_tot / max(done_tot, 1)) * 100.0
+
+        if pend_tot > 0:
+            sev_lbl, sev_bg, sev_fg, sev_bd = ("🟠 TUNGGAKAN TRACE SIMKA", "#fffbeb", "#92400e", "#f59e0b")
+        elif wks_met / max(n_pts, 1) < 0.90:
+            sev_lbl, sev_bg, sev_fg, sev_bd = ("🔴 KUOTA DI BAWAH SASARAN", "#fef2f2", "#991b1b", "#dc2626")
+
+        stat_line = (
+            f"Jumlah kumulatif <b>{int(round(v_sum)):,} sampel</b> merentas <b>{n_pts} minggu</b> "
+            f"(Purata <b>{v_mean:.2f} ± {v_std:.2f}</b> sampel/minggu; Median <b>{v_med:.1f}</b>; Julat <b>{int(min_v)}–{int(max_v)}</b>). "
+            f"Sebanyak <b>{wks_met}/{n_pts} minggu ({wks_met/max(n_pts,1)*100:.1f}%)</b> mencapai kuota wajib ≥15 sampel"
+            + (f" (kecuali <b>{', '.join(under_wks)}</b>)." if under_wks else ".")
+        )
+        dom_v = max([("Influenza A", inf_a_tot), ("Influenza B", inf_b_tot), ("COVID-19/RSV", cov_tot)], key=lambda x: x[1])
+        trend_line = (
+            f"Daripada <b>{done_tot:,} keputusan selesai SIMKA</b>, sebanyak <b>{pos_tot} positif ({pos_rate_overall:.1f}%)</b> dikesan — "
+            f"didominasi oleh <b>{dom_v[0]} ({dom_v[1]} kes; {dom_v[1]/max(pos_tot,1)*100:.1f}% daripada positif)</b>, "
+            f"diikuti Influenza B ({inf_b_tot}) dan COVID-19/RSV ({cov_tot})."
+        )
+        diag_line = (
+            f"Walaupun disiplin pengambilan swab oleh PPP di KK Cheras tinggi ({v_sum/(n_pts*15)*100:.1f}% daripada sasaran tahunan), "
+            + (
+                f"terdapat <b>{pend_tot} sampel masih berstatus Pending SIMKA</b> pada minggu terkini yang mewujudkan 'titik buta virologi' sementara sehingga ditrace oleh IK."
+                if pend_tot > 0
+                else "keputusan SIMKA telah dikemas kini tanpa tunggakan semasa."
+            )
+        )
+        act_line = (
+            f"IK bertugas perlu menyemak segera <b>{pend_tot} keputusan Pending</b> di portal SIMKA dan memastikan kes positif COVID-19 disemak silang dengan notifikasi e-Notis ≤24 jam."
+            if pend_tot > 0
+            else "Kekalkan jadual persampelan awal minggu dan pantau kemunculan sub-jenis Influenza A/B pada minggu puncak."
+        )
+
+    elif "sent_fig_5wma_corr" in ck:
+        ili_ma_tr = next((t for t in data_traces if "5-WMA KES" in t["name"].upper()), prim)
+        pos_ma_tr = next((t for t in data_traces if "POSITIF" in t["name"].upper()), None)
+        ili_v = ili_ma_tr["valid"]
+        last_ili = float(ili_v[-1])
+        prev_ili = float(ili_v[-2]) if len(ili_v) >= 2 else last_ili
+        d_ili = last_ili - prev_ili
+        last_pos = float(pos_ma_tr["valid"][-1]) if (pos_ma_tr and len(pos_ma_tr["valid"]) > 0) else 0.0
+
+        if d_ili > 0.3 and last_pos >= 20.0:
+            sev_lbl, sev_bg, sev_fg, sev_bd = ("🔴 AMARAN GELOMBANG VIRUS", "#fef2f2", "#991b1b", "#dc2626")
+        elif d_ili > 0.3 or last_pos >= 15.0:
+            sev_lbl, sev_bg, sev_fg, sev_bd = ("🟠 TRANSMISI AKTIF", "#fffbeb", "#92400e", "#f59e0b")
+
+        stat_line = f"Kes klinikal ILI KK Cheras berpurata <b>{v_mean:.1f} ± {v_std:.1f} kes/minggu</b> (Median <b>{v_med:.1f}</b>; Puncak <b>{_fmt(max_v)}</b> pada <b>{max_c}</b>; Terendah <b>{_fmt(min_v)}</b> pada <b>{min_c}</b>)."
+        trend_line = (
+            f"Pada minggu terkini (<b>{agg_cats[-1]}</b>), garis 5-WMA Kes ILI bergerak <b>{prev_ili:.1f} → {last_ili:.1f} kes ({d_ili:+.1f})</b>, "
+            f"manakala 5-WMA Kadar Positif Makmal SIMKA berada pada <b>{last_pos:.1f}%</b>."
+        )
+        diag_line = (
+            "Kenaikan serentak 5-WMA kes klinikal ILI di OPD bersama kadar positif makmal SIMKA ≥20% menandakan peningkatan ini berkemungkinan besar dipacu oleh <b>penularan aktif patogen respiratori (Influenza A/B)</b> dan bukannya turun naik biasa lawatan klinik."
+            if (d_ili > 0 and last_pos >= 20.0)
+            else "Perbandingan dwi-paksi membolehkan unit membezakan sama ada kenaikan kes ILI di OPD berpunca daripada gelombang virus sebenar (SIMKA tinggi) atau faktor bukan infeksi."
+        )
+        act_line = "Aktifkan kesiapsiagaan kawalan kluster respiratori di sekolah/institusi berasrama di Cheras dan sasarkan kawalan wabak ILI/Influenza dalam tempoh ≤2× inkubasi (POA SURV-2: ≥90%)."
+
+    elif "sent_fig_age_ili_5wma" in ck:
+        lt_tr = next((t for t in data_traces if "<18" in t["name"]), None)
+        gt_tr = next((t for t in data_traces if ">18" in t["name"]), None)
+        lt_m = float(np.mean(lt_tr["valid"])) if lt_tr else 0.0
+        gt_m = float(np.mean(gt_tr["valid"])) if gt_tr else 1.0
+        lt_last = float(lt_tr["valid"][-1]) if lt_tr else 0.0
+        lt_prev = float(lt_tr["valid"][-2]) if (lt_tr and len(lt_tr["valid"]) >= 2) else lt_last
+        ratio_ag = lt_m / max(gt_m, 0.01)
+        al_val = float(ref_traces[0]["valid"][0]) if ref_traces else 3.50
+        sev_lbl, sev_bg, sev_fg, sev_bd = (
+            ("🟠 RISIKO PEDAGOGI / SEKOLAH", "#fffbeb", "#92400e", "#f59e0b")
+            if lt_last > lt_prev
+            else ("🟢 TERKAWAL BAWAH ALERT", "#ecfdf5", "#065f46", "#10b981")
+        )
+        stat_line = f"Purata 5-WMA kadar konsultasi ILI kanak-kanak <b><18 tahun ({lt_m:.2f}%)</b> adalah <b>{ratio_ag:.2f}× ganda lebih tinggi</b> berbanding dewasa <b>>18 tahun ({gt_m:.2f}%)</b>."
+        trend_line = f"Minggu terkini menyaksikan 5-WMA <18 tahun pada <b>{lt_last:.2f}% ({lt_last - lt_prev:+.2f} mata%)</b>, manakala kadar keseluruhan KKC kekal di bawah Paras Alert 2025 (<b>{al_val:.2f}%</b>)."
+        diag_line = "Kumpulan umur <18 tahun lazimnya bertindak sebagai <b>penguat penularan utama (amplifying group)</b> di daerah Cheras; kenaikan tren <18 tahun sering mendahului pelaporan kluster sekolah dan taska sebanyak 1–2 minggu."
+        act_line = "Tingkatkan perkadaran persampelan sentinel pada pesakit <18 tahun di OPD KK Cheras dan pantau ketidakhadiran pelajar bergejala di sekolah hotspot."
+
+    elif "sent_fig_5kk_bench" in ck:
+        kk_means = sorted(
+            [(t["name"], float(np.mean(t["valid"])), float(t["valid"][-1])) for t in data_traces if "JUMLAH" not in t["name"].upper()],
+            key=lambda x: x[1],
+            reverse=True,
+        )
+        kkc_tup = next((x for x in kk_means if "CHERAS" in x[0].upper()), ("KK CHERAS", v_mean, float(arr[-1])))
+        top_kk = kk_means[0] if kk_means else kkc_tup
+        gap_ratio = top_kk[1] / max(kkc_tup[1], 0.01)
+        sev_lbl, sev_bg, sev_fg, sev_bd = ("🟠 SEMAK SENSITIVITI SARINGAN", "#fffbeb", "#92400e", "#f59e0b")
+        stat_line = f"Antara {len(kk_means)} KK Sentinel JKWPKL&P, <b>{html.escape(top_kk[0])}</b> mencatatkan purata 5-WMA tertinggi (<b>{top_kk[1]:.2f}%</b>), manakala <b>KK Cheras</b> berada pada <b>{kkc_tup[1]:.2f}%</b> ({gap_ratio:.1f}× lebih rendah)."
+        trend_line = f"Kadar 5-WMA semasa KK Cheras ialah <b>{kkc_tup[2]:.2f}%</b> berbanding julat klinik rakan setara negeri (<b>{kk_means[-1][1]:.2f}%–{top_kk[1]:.2f}%</b>)."
+        diag_line = "Jurang besar antara kadar klinikal ILI KK Cheras (~2.5%) dengan klinik sentinel KL/Putrajaya lain (10%–17%) berkemungkinan mencerminkan <b>perbezaan amalan pengekodan diagnosis sindromik ILI di kaunter triaj/OPD</b> berbanding beban penyakit sebenar."
+        act_line = "Gunakan dapatan ini semasa <b>Audit Survelan ILI Tahunan (POA 3.2a)</b> dan <b>Taklimat Pengukuhan ILI (POA 3.2b)</b> bersama Pegawai Perubatan KK Cheras bagi menyeragamkan definisi kes ILI."
+
+    elif "sent_fig_age_5wma" in ck:
+        al_tr = next((t for t in ref_traces if "ALERT" in t["name"].upper()), None)
+        al_v = float(al_tr["valid"][0]) if al_tr else (v_mean + v_std)
+        breach_al = [c for c, v in zip(agg_cats, arr) if v >= al_v]
+        ma_v = ma_traces[0]["valid"] if ma_traces else arr
+        d_ma = float(ma_v[-1] - ma_v[-2]) if len(ma_v) >= 2 else 0.0
+        if arr[-1] >= al_v:
+            sev_lbl, sev_bg, sev_fg, sev_bd = ("🔴 MELEPASI PARAS ALERT AGE", "#fef2f2", "#991b1b", "#dc2626")
+        elif d_ma > 1.0:
+            sev_lbl, sev_bg, sev_fg, sev_bd = ("🟠 TREN AGE MENINGKAT", "#fffbeb", "#92400e", "#f59e0b")
+        stat_line = (
+            f"Jumlah <b>{int(round(v_sum)):,} kes AGE</b> direkodkan (Purata <b>{v_mean:.1f} ± {v_std:.1f} kes/minggu</b>; Puncak <b>{int(round(max_v))} kes</b> pada <b>{max_c}</b>). "
+            f"Sebanyak <b>{len(breach_al)} minggu</b> melepasi Paras Alert ({al_v:.1f} kes)"
+            + (f": <b>{', '.join(breach_al[:5])}</b>." if breach_al else ".")
+        )
+        trend_line = f"Minggu terkini (<b>{agg_cats[-1]}</b>) mencatatkan <b>{int(round(arr[-1]))} kes</b> dengan 5-WMA pada <b>{float(ma_v[-1]):.1f} kes ({d_ma:+.1f} vs minggu lalu)</b>."
+        diag_line = "Lonjakan kes AGE klinikal melepasi garis Alert sejarah (+1SD) lazimnya berhubung kait dengan risiko wabak Keracunan Makanan (KRM) dan jangkitan enterik viral (Norovirus/Rotavirus) di sekolah serta taska."
+        act_line = "Pantau silang notifikasi KRM/AGE dalam tempoh ≤24 jam (POA FWBD-1: ≥95%) apabila kes mingguan menghampiri ambang Alert."
+
+    elif "sent_fig_age_quality" in ck and len(bar_traces) >= 2:
+        clin_b = next((t for t in bar_traces if "BEBAN" in t["name"].upper()), None)
+        swab_b = next((t for t in bar_traces if "AGIHAN SAMPEL" in t["name"].upper()), bar_traces[0])
+        pos_b = next((t for t in bar_traces if "POSITIF" in t["name"].upper()), bar_traces[-1])
+        sw_lt18 = float(swab_b["valid"][0])
+        cl_lt18 = float(clin_b["valid"][0]) if clin_b else sw_lt18
+        ps_lt18 = float(pos_b["valid"][0])
+        ps_gt18 = float(pos_b["valid"][1]) if len(pos_b["valid"]) > 1 else 0.0
+        rep_idx = sw_lt18 / max(cl_lt18, 0.1)
+        sev_lbl, sev_bg, sev_fg, sev_bd = (
+            ("🟠 KETIDAKSEIMBANGAN SAMPEL <18", "#fffbeb", "#92400e", "#f59e0b")
+            if rep_idx < 0.80
+            else ("🟢 REPRESENTASI SEIMBANG", "#ecfdf5", "#065f46", "#10b981")
+        )
+        stat_line = f"Pesakit <b><18 tahun</b> merangkumi <b>{cl_lt18:.1f}%</b> beban klinikal ILI dan memberikan hasil positif makmal tertinggi (<b>{ps_lt18:.1f}%</b> vs dewasa <b>{ps_gt18:.1f}%</b>), tetapi hanya menerima <b>{sw_lt18:.1f}%</b> agihan swab (Indeks Representasi = <b>{rep_idx:.2f}</b>)."
+        trend_line = f"Kadar penemuan positif virus dalam kalangan kanak-kanak adalah <b>{ps_lt18/max(ps_gt18,0.1):.2f}× lebih tinggi</b> berbanding pesakit dewasa."
+        diag_line = "Persampelan semasa cenderung memilih pesakit dewasa kerana prosedur pengambilan swab biasanya lebih mudah berbanding kanak-kanak kecil, menyebabkan potensi kurang-pengesanan awal strain pediatrik."
+        act_line = "Tetapkan sasaran dalaman sekurang-kurangnya <b>5 daripada 15 sampel mingguan (~33%)</b> diambil daripada pesakit berumur <18 tahun selaras dengan beban klinikal sebenar."
+
+    elif "sent_fig_dow_dist" in ck:
+        mon_tue = sum(v for c, v in zip(agg_cats, arr) if c.upper() in ("ISNIN", "SELASA"))
+        mt_pct = (mon_tue / max(v_sum, 1.0)) * 100.0
+        sev_lbl, sev_bg, sev_fg, sev_bd = (
+            ("🟠 KERENTANAN CUTI AWAL MINGGU", "#fffbeb", "#92400e", "#f59e0b")
+            if mt_pct >= 60.0
+            else ("🟢 TABURAN HARI SEIMBANG", "#ecfdf5", "#065f46", "#10b981")
+        )
+        stat_line = f"Daripada <b>{int(round(v_sum)):,} sampel</b>, sebanyak <b>{int(round(mon_tue)):,} sampel ({mt_pct:.1f}%)</b> diambil pada hari <b>Isnin dan Selasa</b> sahaja (Puncak: <b>{max_c} = {int(round(max_v))} sampel</b>)."
+        trend_line = f"Pengambilan sampel menurun menjelang Rabu–Jumaat (baki hari minggu hanya menyumbang <b>{(100.0 - mt_pct):.1f}%</b>)."
+        diag_line = "Strategi 'front-loading' pada Isnin–Selasa membantu kuota 15 sampel cepat dicapai, tetapi meningkatkan risiko kekurangan kuota apabila cuti umum jatuh pada awal minggu (contoh: ME07 = 9/15 sampel)."
+        act_line = "Wujudkan protokol 'kuota ganti Rabu–Khamis' setiap kali minggu epidemiologi mempunyai cuti umum pada hari Isnin atau Selasa."
+
+    elif any(k in ck for k in ["poa_cdc_bar", "ps26_master_bar", "qa_poa"]):
+        tgt_map = dict(zip(ref_traces[0]["cats"], ref_traces[0]["vals"])) if ref_traces else {}
+        if not tgt_map and len(data_traces) >= 2 and "SASARAN" in data_traces[1]["name"].upper():
+            tgt_map = dict(zip(data_traces[1]["cats"], data_traces[1]["vals"]))
+        unmet = []
+        for c_k, v_k in zip(agg_cats, arr):
+            t_v = tgt_map.get(c_k, 90.0 if "ps26" not in ck else 95.0)
+            if pd.notna(t_v) and v_k + 1e-6 < float(t_v):
+                unmet.append((c_k, v_k, float(t_v), v_k - float(t_v)))
+        met_cnt = n_pts - len(unmet)
+        if unmet:
+            sev_lbl, sev_bg, sev_fg, sev_bd = ("🔴 INDIKATOR BAWAH SASARAN", "#fef2f2", "#991b1b", "#dc2626")
+        stat_line = f"Sebanyak <b>{met_cnt}/{n_pts} indikator ({met_cnt/max(n_pts,1)*100:.1f}%)</b> mencapai sasaran POA (Purata pencapaian <b>{v_mean:.1f}%</b>; Median <b>{v_med:.1f}%</b>; Terendah <b>{min_c} = {min_v:.1f}%</b>)."
+        if unmet:
+            u_txt = ", ".join([f"<b>{html.escape(c)}</b> ({v:.1f}% vs {t:.0f}%, jurang {g:+.1f}%)" for c, v, t, g in unmet[:4]])
+            trend_line = f"Indikator yang belum mencapai sasaran: {u_txt}."
+            diag_line = "Jurang prestasi tertumpu pada indikator berkebergantungan masa semakan makmal/pelaporan akhir; indikator dengan jurang kecil (<2%) lazimnya boleh dipulihkan segera dalam kitaran ME seterusnya."
+            act_line = "Klik terus baris merah 'TIDAK TERCAPAI' pada jadual di bawah graf ini untuk membuka senarai kes/wabak individu yang terlibat dan laksanakan semakan pembetulan bersama IO."
+        else:
+            trend_line = "Kesemua indikator berada pada atau melepasi penanda aras sasaran rasmi JKWPKL&P / KKM."
+            diag_line = "Pematuhan SLA pendaftaran, siasatan lapangan, dan pelaporan beroperasi pada tahap baik tanpa tunggakan kritikal."
+            act_line = "Kekalkan semakan mingguan ke atas kes baharu supaya tiada gelinciran SLA berlaku pada penghujung suku tahun."
+
+    elif "lap_akhir_io_bar" in ck:
+        tr_nm_map = {t["name"].upper(): dict(zip(t["cats"], t["vals"])) for t in bar_traces}
+        lwt_mp = next((mp for nm_k, mp in tr_nm_map.items() if "BELUM HANTAR (>30H" in nm_k or "LEWAT >30H" in nm_k), {})
+        sel_lwt_mp = next((mp for nm_k, mp in tr_nm_map.items() if "SELESAI (LEWAT" in nm_k), {})
+        blm_ok_mp = next((mp for nm_k, mp in tr_nm_map.items() if "BELUM HANTAR (≤30H" in nm_k), {})
+        tot_blm_lwt = int(sum(v for v in lwt_mp.values() if pd.notna(v)))
+        tot_sel_lwt = int(sum(v for v in sel_lwt_mp.values() if pd.notna(v)))
+        tot_blm_ok = int(sum(v for v in blm_ok_mp.values() if pd.notna(v)))
+        top_overdue_ios = [f"{html.escape(k)} ({int(v)})" for k, v in sorted(lwt_mp.items(), key=lambda x: x[1], reverse=True) if pd.notna(v) and v > 0]
+        if tot_blm_lwt > 0:
+            sev_lbl, sev_bg, sev_fg, sev_bd = ("🔴 TUNGGAKAN >30 HARI KKM", "#fef2f2", "#991b1b", "#dc2626")
+        elif tot_blm_ok > 0:
+            sev_lbl, sev_bg, sev_fg, sev_bd = ("🟠 DALAM TEMPOH AKTIF ≤30H", "#fffbeb", "#92400e", "#f59e0b")
+        stat_line = f"Jumlah keseluruhan <b>{int(round(v_sum))} wabak tamat</b> diagihkan merentas <b>{n_pts} Pegawai Penyiasat (IO)</b> (Beban tertinggi: <b>{html.escape(max_c)} = {int(round(max_v))} wabak</b>; Purata <b>{v_mean:.1f} wabak/IO</b>)."
+        trend_line = (
+            f"Pecahan ketidakpatuhan semasa: Belum Hantar >30h = <b>{tot_blm_lwt}</b>"
+            + (f" [{', '.join(top_overdue_ios[:3])}]" if top_overdue_ios else "")
+            + f", Belum Hantar ≤30h (aktif) = <b>{tot_blm_ok}</b>, Selesai Lewat >30h = <b>{tot_sel_lwt}</b>."
+        )
+        diag_line = "Laporan yang melepasi tarikh akhir +30 hari inklusif dari Tarikh Tamat Wabak akan mengurangkan pengangka pencapaian tahunan POA Survelan 2.2 (Sasaran PKD 95% | KKM 85%)."
+        act_line = f"Utamakan penghantaran <b>{tot_blm_ok} laporan yang masih dalam tetingkap ≤30 hari</b> sebelum melepasi buffer JKN (+25 hari) supaya peratus pencapaian daerah meningkat melepasi 95%, sambil menutup {tot_blm_lwt} laporan tertunggak."
+
+    else:
+        if is_chrono and n_pts >= 3:
+            x_idx = np.arange(n_pts, dtype=float)
+            slope = float(np.polyfit(x_idx, arr, 1)[0]) if n_pts >= 2 else 0.0
+            w_sz = min(4, max(1, n_pts // 2))
+            rec_m = float(np.mean(arr[-w_sz:]))
+            prv_m = float(np.mean(arr[-2 * w_sz : -w_sz])) if n_pts >= 2 * w_sz else float(np.mean(arr[:-w_sz]))
+            mom_pct = ((rec_m - prv_m) / max(prv_m, 0.01)) * 100.0 if prv_m > 0 else 0.0
+            outliers = [c for c, v in zip(agg_cats, arr) if v_std > 0 and v > v_mean + 1.8 * v_std]
+
+            al_breach_cnt = 0
+            for rt in ref_traces:
+                if any(k in rt["name"].upper() for k in ["ALERT", "ACTION", "EPID", "SASARAN"]):
+                    al_breach_cnt = max(al_breach_cnt, int(np.sum(arr >= float(rt["valid"][0]))))
+
+            if mom_pct >= 15.0 or (v_std > 0 and arr[-1] > v_mean + 1.5 * v_std):
+                sev_lbl, sev_bg, sev_fg, sev_bd = ("🔴 PECUTAN TREN MENINGKAT", "#fef2f2", "#991b1b", "#dc2626")
+            elif mom_pct >= 5.0 or slope > 0.15:
+                sev_lbl, sev_bg, sev_fg, sev_bd = ("🟠 TREN MENAIK SEDERHANA", "#fffbeb", "#92400e", "#f59e0b")
+
+            stat_line = f"Merangkumi <b>{n_pts} tempoh masa</b> (Jumlah <b>{_fmt(v_sum)}</b>; Purata <b>{_fmt(v_mean)} ± {_fmt(v_std)}</b>; Median <b>{_fmt(v_med)}</b>; Puncak <b>{html.escape(max_c)} = {_fmt(max_v)}</b>; Terendah <b>{html.escape(min_c)} = {_fmt(min_v)}</b>)."
+            trend_line = (
+                f"Momentum {w_sz}-tempoh terkini berbanding sebelumnya ialah <b>{mom_pct:+.1f}%</b> ({_fmt(prv_m)} → {_fmt(rec_m)}) "
+                f"dengan kecerunan linear <b>{slope:+.2f}{u_sym}/tempoh</b>"
+                + (f"; lonjakan anomali (>+1.8SD) dikesan pada <b>{', '.join(outliers[:4])}</b>." if outliers else ".")
+            )
+            diag_line = (
+                f"Corak semasa menunjukkan {'pecutan penularan aktif yang berisiko mencetuskan kluster baharu jika tiada intervensi awal' if mom_pct >= 10.0 else ('penurunan beban kes secara konsisten hasil kawalan lapangan' if mom_pct <= -10.0 else 'endemisiti terkawal dalam julat turun naik biasa daerah')}"
+                + (f" ({al_breach_cnt} titik menyentuh/melepasi garis ambang rujukan)." if al_breach_cnt > 0 else ".")
+            )
+            act_line = (
+                "Perketatkan pemantauan kluster aktif di lokaliti penyumbang tertinggi serta pastikan pendaftaran kes diselesaikan ≤72 jam."
+                if mom_pct > 5.0
+                else "Teruskan survelan pasif-aktif rutin dan audit kualiti masa pelaporan fasiliti pemberitahu."
+            )
+        else:
+            pairs_sorted = sorted(zip(agg_cats, arr), key=lambda x: x[1], reverse=True)
+            top1_c, _ = pairs_sorted[0]
+            k_top = min(3, n_pts)
+            top_k_sum = sum(v for _, v in pairs_sorted[:k_top])
+            pareto_pct = (top_k_sum / max(v_sum, 0.0001)) * 100.0 if (not is_pct and v_sum > 0) else 0.0
+
+            if (not is_pct) and pareto_pct >= 65.0 and n_pts >= 4:
+                sev_lbl, sev_bg, sev_fg, sev_bd = ("🟠 TUMPUAN PARETO TINGGI", "#fffbeb", "#92400e", "#f59e0b")
+
+            if is_pct:
+                stat_line = f"Merangkumi <b>{n_pts} kategori</b> dengan purata <b>{v_mean:.1f}% ± {v_std:.1f}%</b> (Median <b>{v_med:.1f}%</b>; Tertinggi: <b>{html.escape(max_c)} = {max_v:.1f}%</b>; Terendah: <b>{html.escape(min_c)} = {min_v:.1f}%</b>)."
+                trend_line = f"Julat sebaran prestasi antara kategori tertinggi dan terendah ialah <b>{(max_v - min_v):.1f} mata peratus</b>."
+            else:
+                top_names = ", ".join([f"<b>{html.escape(c)}</b> ({_fmt(v)})" for c, v in pairs_sorted[:k_top]])
+                stat_line = f"Jumlah keseluruhan <b>{_fmt(v_sum)}</b> merentas <b>{n_pts} kategori</b> (Purata <b>{_fmt(v_mean)} ± {_fmt(v_std)}</b>; Median <b>{_fmt(v_med)}</b>)."
+                trend_line = f"Top {k_top} penyumbang utama ({top_names}) merangkumi <b>{pareto_pct:.1f}%</b> daripada keseluruhan beban dalam graf ini."
+
+            if any(k in ck for k in ["off", "342", "klinik", "fomema"]):
+                sev_lbl, sev_bg, sev_fg, sev_bd = ("🔴 SASARAN PENGUATKUASAAN AKTA 342", "#fef2f2", "#991b1b", "#dc2626")
+                diag_line = f"Kelewatan notifikasi tertumpu pada segelintir fasiliti berulang (diketuai oleh <b>{html.escape(top1_c)}</b>), yang melambatkan tetingkap kawalan lapangan PPKP."
+                act_line = f"Keluarkan surat peringatan rasmi / jadualkan lawatan pemeriksaan Seksyen 10(2) Akta 342 ke atas {k_top} fasiliti teratas."
+            elif any(k in ck for k in ["lok", "hotspot", "rk_bar"]):
+                diag_line = f"Kepekatan kes yang tinggi pada <b>{html.escape(top1_c)}</b> dan {k_top} lokaliti teratas menunjukkan kewujudan takungan transmisi komuniti/institusi yang aktif."
+                act_line = f"Sasarkan saringan kontak, promosi kesihatan, dan pemeriksaan premis berisiko di {html.escape(top1_c)} terlebih dahulu untuk impak kawalan wabak tertinggi."
+            else:
+                diag_line = (
+                    f"Taburan menunjukkan kepekatan Pareto ({pareto_pct:.1f}% pada {k_top} kategori teratas), membolehkan sumber daerah difokuskan secara bersasar."
+                    if (not is_pct and pareto_pct >= 60.0)
+                    else "Taburan merentas kategori menunjukkan variasi sederhana yang memerlukan pemantauan seimbang mengikut SOP sub-unit."
+                )
+                act_line = f"Beri keutamaan semakan operasi kepada <b>{html.escape(top1_c)}</b> sambil mengekalkan pematuhan SLA merentas kategori lain."
+
+    hover_audit_bubble = (
+        '<div class="ai-tooltip-bubble">'
+        '<div class="tooltip-title">🧠 Metodologi Enjin Ulasan Analitikal Kritikal</div>'
+        '<div class="tooltip-section"><b>🎯 Tujuan & Relevansi:</b><br>Menilai setiap visual secara automatik daripada sudut taburan statistik, dinamika tren/kecerunan, pelanggaran ambang epidemiologi, dan kepekatan Pareto untuk memandu keputusan taktikal PKD.</div>'
+        '<div class="tooltip-section"><b>🧮 Formula Statistik Digunakan:</b><div class="tooltip-formula">'
+        '• Purata (μ) ± Sisihan Piawai (σ), Median & Julat [Min–Maks]<br>'
+        '• Momentum = [(Purata 4-Tempoh Kini − 4-Tempoh Lalu) ÷ 4-Tempoh Lalu] × 100%<br>'
+        '• Kecerunan OLS (b) = ∑(x−x̄)(y−ȳ) ÷ ∑(x−x̄)² & Z-Skor Anomali (> μ + 1.8σ)<br>'
+        '• Nisbah Pareto = (∑ Top 3 Kategori ÷ Jumlah Keseluruhan) × 100%'
+        "</div></div>"
+        f'<div class="tooltip-current"><b>📊 Status Semasa Visual Ini:</b><br>Diklasifikasikan sebagai <b>{sev_lbl}</b> berdasarkan data sebenar yang sedang ditapis.</div>'
+        "</div>"
+    )
+
+    return (
+        f'<div class="sw-crit-interp-box" style="border-left-color:{sev_bd};">'
+        f'<div class="sw-crit-hdr">'
+        f'<span>🧠 <b>Ulasan Analitikal Kritikal & Implikasi Tindakan</b></span>'
+        f'<div style="display:flex;align-items:center;gap:6px;">'
+        f'<span class="sw-crit-badge" style="background:{sev_bg};color:{sev_fg};border-color:{sev_bd};">{sev_lbl}</span>'
+        f'<div class="ai-hover-card sw-strip-badge-trigger" style="padding:2px 8px !important;font-size:0.69rem !important;">'
+        f"<span>ℹ️ Metodologi</span>{hover_audit_bubble}</div>"
+        f"</div></div>"
+        f'<div class="sw-crit-body">'
+        f"<div>📊 <b>Dapatan Statistik:</b> {stat_line}</div>"
+        + (f"<div>📈 <b>Dinamika & Jurang:</b> {trend_line}</div>" if trend_line else "")
+        + f"<div>🩺 <b>Diagnosis Kritikal:</b> {diag_line}</div>"
+        f"<div>⚡ <b>Syor Tindakan:</b> {act_line}</div>"
+        f"</div></div>"
+    )
+
+
 _SW_ORIG_PLOTLY_CHART = getattr(st, "_sw_orig_plotly_chart", st.plotly_chart)
 st._sw_orig_plotly_chart = _SW_ORIG_PLOTLY_CHART
 st.session_state["_sw_chart_seq"] = 0
@@ -7496,6 +8086,9 @@ def _sw_enhanced_plotly_chart(fig, *args, **kwargs):
             f"</div></div>",
             unsafe_allow_html=True,
         )
+        crit_html = _sw_build_critical_interpretation_html(fig_out, str(raw_k))
+        if crit_html:
+            st.markdown(crit_html, unsafe_allow_html=True)
     return res
 
 
