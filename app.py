@@ -3216,6 +3216,194 @@ def render_sentinel_surveillance_hub(sent_bundle, sent_analytics, curr_yr=2026):
                     )
         else:
             st.info("Muat naik fail `RETEN SENTINEL 2026.xlsx` untuk melihat audit kualiti pemilihan sampel (<18 vs ≥18) dan peta hotspot lokaliti.")
+AI_T2_MOD_CDC = "MOD_CDC"
+AI_T2_MOD_LAP = "MOD_LAP"
+AI_T2_MOD_SENT = "MOD_SENT"
+AI_T2_MOD_SURV = "MOD_SURV"
+AI_T2_MOD_ALL = "MOD_ALL"
+
+
+def render_ai_t2_module_navigator(ai_analytics, df_ob, curr_yr, data_ref_date, today_my):
+    """
+    Bar Pilihan Pantas 5-Butang (Zero-Scroll Segmented Focus Navigator) di bawah Tab Pencapaian POA CDC 2026:
+    Memaparkan lencana status langsung merentas 4 modul utama dan membolehkan pertukaran satu-klik tanpa skrol panjang.
+    """
+    st.markdown(
+        """
+        <style>
+        [data-testid="stVerticalBlock"] > div:not(:has([data-testid="stVerticalBlock"])):has(#sw-mod1-gate),
+        [data-testid="stVerticalBlock"] > div:not(:has([data-testid="stVerticalBlock"])):has(#sw-mod1-end) {
+            display: none !important;
+        }
+        [data-testid="stVerticalBlock"] > div:not(:has([data-testid="stVerticalBlock"])):has(#sw-mod1-gate[data-hide="1"]) ~ div:has(~ div:not(:has([data-testid="stVerticalBlock"])) #sw-mod1-end) {
+            display: none !important;
+        }
+        .sw-subnav-shell {
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(236, 253, 245, 0.90) 100%);
+            border: 1.5px solid rgba(13, 148, 136, 0.30);
+            border-left: 5px solid #059669;
+            border-radius: 14px;
+            padding: 9px 14px;
+            margin: 2px 0 8px 0;
+            box-shadow: 0 8px 20px -10px rgba(6, 78, 59, 0.14);
+        }
+        .sw-subnav-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .sw-subnav-chips {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .sw-mini-stat-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            border-radius: 999px;
+            padding: 2px 10px;
+            font-size: 0.72rem;
+            font-weight: 800;
+            border: 1px solid;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if "ai_t2_active_mod" not in st.session_state:
+        st.session_state["ai_t2_active_mod"] = AI_T2_MOD_CDC
+
+    poa_m = (ai_analytics or {}).get("poa_meta", {})
+    cdc_met = int(poa_m.get("n_achieved", 0))
+    cdc_tot = int(poa_m.get("n_total_ind", 0))
+    cdc_unmet = int(poa_m.get("n_unmet", 0))
+
+    eval_dt_q = today_my if today_my >= data_ref_date else data_ref_date
+    df_ob_q = df_ob[df_ob["Epid_Tahun"] == curr_yr].copy() if (df_ob is not None and not df_ob.empty) else pd.DataFrame()
+    _, _, lap_q = compute_final_report_delay_audit(df_ob_q, pd.Timestamp(eval_dt_q))
+    lap_pct = float(lap_q.get("pct_30d", 100.0))
+    lap_blm = int(lap_q.get("belum_tamat_total", 0))
+    lap_lwt = int(lap_q.get("belum_lewat_30d", 0))
+
+    sent_b_q = load_sentinel_surveillance_bundle(top_uploaded_files=globals().get("uploaded_files"))
+    has_sent_q = bool(sent_b_q.get("has_lab") or sent_b_q.get("has_clin"))
+    n_pend_ik = (
+        int(sent_b_q["df_samples"]["Is_Pending"].sum())
+        if (sent_b_q.get("has_lab") and not sent_b_q["df_samples"].empty)
+        else 0
+    )
+
+    cdc_chip = (
+        f'<span class="sw-mini-stat-pill" style="background:{"#fee2e2" if cdc_unmet > 0 else "#dcfce7"};'
+        f'color:{"#991b1b" if cdc_unmet > 0 else "#166534"};border-color:{"#fca5a5" if cdc_unmet > 0 else "#86efac"};">'
+        f"📋 POA CDC: {cdc_met}/{cdc_tot} Capai</span>"
+    )
+    lap_chip = (
+        f'<span class="sw-mini-stat-pill" style="background:{"#fee2e2" if (lap_lwt > 0 or lap_pct < 95.0) else "#dcfce7"};'
+        f'color:{"#991b1b" if (lap_lwt > 0 or lap_pct < 95.0) else "#166534"};border-color:{"#fca5a5" if (lap_lwt > 0 or lap_pct < 95.0) else "#86efac"};">'
+        f"📑 Laporan ≤30h: {lap_pct:.1f}% (Belum: {lap_blm})</span>"
+    )
+    sent_chip = (
+        f'<span class="sw-mini-stat-pill" style="background:{"#fef3c7" if n_pend_ik > 0 else ("#dcfce7" if has_sent_q else "#f1f5f9")};'
+        f'color:{"#92400e" if n_pend_ik > 0 else ("#166534" if has_sent_q else "#475569")};border-color:{"#fcd34d" if n_pend_ik > 0 else ("#86efac" if has_sent_q else "#cbd5e1")};">'
+        + (f"🧪 Sentinel SIMKA: {n_pend_ik} Pending IK" if has_sent_q else "🧪 Sentinel: Sedia Muat Naik")
+        + "</span>"
+    )
+
+    st.markdown(
+        f'<div class="sw-subnav-shell">'
+        f'<div class="sw-subnav-top">'
+        f'<div style="font-size:0.80rem;font-weight:800;color:#042f2e;">🧭 Pilih Sub-Modul Fokus (Paparan Satu Skrin Tanpa Skrol Panjang):</div>'
+        f'<div class="sw-subnav-chips">{cdc_chip}{lap_chip}{sent_chip}</div>'
+        f"</div></div>",
+        unsafe_allow_html=True,
+    )
+
+    cur_m = st.session_state["ai_t2_active_mod"]
+    nb1, nb2, nb3, nb4, nb5 = st.columns([1.15, 1.20, 1.20, 1.22, 0.82])
+    with nb1:
+        if st.button(
+            "📋 1. POA CDC & Akta 342",
+            key="btn_ait2_mod_cdc",
+            type="primary" if cur_m == AI_T2_MOD_CDC else "secondary",
+            use_container_width=True,
+        ):
+            st.session_state["ai_t2_active_mod"] = AI_T2_MOD_CDC
+            st.rerun()
+    with nb2:
+        if st.button(
+            f"📑 2. Laporan Wabak ≤30h ({lap_blm})",
+            key="btn_ait2_mod_lap",
+            type="primary" if cur_m == AI_T2_MOD_LAP else "secondary",
+            use_container_width=True,
+        ):
+            st.session_state["ai_t2_active_mod"] = AI_T2_MOD_LAP
+            st.rerun()
+    with nb3:
+        if st.button(
+            "🧪 3. Sentinel ILI & 5-WMA",
+            key="btn_ait2_mod_sent",
+            type="primary" if cur_m == AI_T2_MOD_SENT else "secondary",
+            use_container_width=True,
+        ):
+            st.session_state["ai_t2_active_mod"] = AI_T2_MOD_SENT
+            st.rerun()
+    with nb4:
+        if st.button(
+            "🛡️ 4. Kad Skor 18 POA Survelan",
+            key="btn_ait2_mod_surv",
+            type="primary" if cur_m == AI_T2_MOD_SURV else "secondary",
+            use_container_width=True,
+        ):
+            st.session_state["ai_t2_active_mod"] = AI_T2_MOD_SURV
+            st.rerun()
+    with nb5:
+        if st.button(
+            "📚 Papar Semua",
+            key="btn_ait2_mod_all",
+            type="primary" if cur_m == AI_T2_MOD_ALL else "secondary",
+            use_container_width=True,
+        ):
+            st.session_state["ai_t2_active_mod"] = AI_T2_MOD_ALL
+            st.rerun()
+
+    active_m = st.session_state["ai_t2_active_mod"]
+    hide_mod1_flag = "0" if active_m in (AI_T2_MOD_CDC, AI_T2_MOD_ALL) else "1"
+    st.markdown(f'<div id="sw-mod1-gate" data-hide="{hide_mod1_flag}"></div>', unsafe_allow_html=True)
+    components.html(
+        f"""
+        <script>
+        (function() {{
+            const doc = window.parent.document;
+            const gate = doc.getElementById('sw-mod1-gate');
+            const endEl = doc.getElementById('sw-mod1-end');
+            if (!gate || !endEl) return;
+            const hide = "{hide_mod1_flag}" === "1";
+            let gBox = gate.closest('[data-testid="stVerticalBlock"] > div');
+            let eBox = endEl.closest('[data-testid="stVerticalBlock"] > div');
+            if (gBox && eBox && gBox.parentElement === eBox.parentElement) {{
+                let cur = gBox.nextElementSibling;
+                while (cur && cur !== eBox) {{
+                    cur.style.display = hide ? 'none' : '';
+                    cur = cur.nextElementSibling;
+                }}
+                if (!hide) {{
+                    setTimeout(() => window.parent.dispatchEvent(new Event('resize')), 60);
+                }}
+            }}
+        }})();
+        </script>
+        """,
+        height=0,
+    )
+    return active_m
+
+
 def render_poa_cawangan_survelan_2026_scorecard(
     df_all_cases,
     df_ob_eval,
@@ -3224,19 +3412,21 @@ def render_poa_cawangan_survelan_2026_scorecard(
     max_me_yr,
     eval_date,
     privacy_on=True,
+    view_section="ALL",
 ):
     """
     Kad Skor Interaktif Lengkap POA Cawangan Survelan 2026 (JKWPKL&P):
-    Merangkumi kesemua 18 Indikator Tanggungjawab PKD (+ 5 Indikator Rujukan JKN/PKTT = 23 Indikator Penuh)
-    merentas 4 Bidang Utama tanpa memerlukan sebarang perubahan pada fail Excel.
+    Menyokong mod fokus berasingan ('SENTINEL' sahaja, 'POA_SURVELAN' sahaja, atau 'ALL').
     """
-    with st.expander("🧪 Muat Naik Fail Reten Sentinel (`RETEN SENTINEL 2026.xlsx` & `RETEN SENTINEL ILI & AGE JKWPKL&P 2026.xlsx`) — atau seret terus ke muat naik utama di atas", expanded=False):
-        extra_sent_files = st.file_uploader(
-            "Seret & lepas kedua-dua fail Excel Reten Sentinel di sini:",
-            type=["xlsx", "xls"],
-            accept_multiple_files=True,
-            key="sent_inline_uploader_2026",
-        )
+    extra_sent_files = None
+    if view_section in ("SENTINEL", "ALL"):
+        with st.expander("🧪 Muat Naik Fail Reten Sentinel (`RETEN SENTINEL 2026.xlsx` & `RETEN SENTINEL ILI & AGE JKWPKL&P 2026.xlsx`) — atau seret terus ke muat naik utama di atas", expanded=False):
+            extra_sent_files = st.file_uploader(
+                "Seret & lepas kedua-dua fail Excel Reten Sentinel di sini:",
+                type=["xlsx", "xls"],
+                accept_multiple_files=True,
+                key="sent_inline_uploader_2026",
+            )
     sent_bundle = load_sentinel_surveillance_bundle(
         top_uploaded_files=globals().get("uploaded_files"),
         extra_sentinel_files=extra_sent_files,
@@ -3247,13 +3437,19 @@ def render_poa_cawangan_survelan_2026_scorecard(
         df_ob_eval=df_ob_eval,
         privacy_on=privacy_on,
     )
-    render_sentinel_surveillance_hub(sent_bundle, sent_analytics, curr_yr=curr_yr)
     sent_meta = sent_analytics.get("meta", {})
     if sent_meta.get("has_lab") and sent_meta.get("quota_den", 0) > 0:
         st.session_state["ps26_3_1_ili_sent"] = int(sent_meta["tot_swabs"])
         st.session_state["ps26_3_1_ili_exp"] = int(sent_meta["quota_den"])
 
-    st.markdown("---")
+    if view_section in ("SENTINEL", "ALL"):
+        render_sentinel_surveillance_hub(sent_bundle, sent_analytics, curr_yr=curr_yr)
+
+    if view_section == "SENTINEL":
+        return
+
+    if view_section == "ALL":
+        st.markdown("---")
     st.subheader("🛡️ Kad Skor Lengkap POA Cawangan Survelan 2026 (18 Indikator PKD • 4 Bidang Utama)")
     st.caption(
         "Rujukan rasmi: **Pelan Tindakan 2026 Cawangan Survelan, Bahagian Kesihatan Awam, JKWPKL&P**. "
@@ -9708,6 +9904,7 @@ if uploaded_files or base_enotis or base_local:
                         st.success("Tiada kluster atau wabak berisiko aktif dikesan pada masa ini.")
 
             with ai_t2:
+                ai_t2_sec = render_ai_t2_module_navigator(locals().get("ai_analytics"), df_ob, curr_yr, data_ref_date, today_my)
                 cp1, cp2 = st.columns([1.2, 1.0])
                 df_poa_k = ai_analytics["df_poa_kpis"]
                 poa_m = ai_analytics["poa_meta"]
@@ -9853,203 +10050,217 @@ if uploaded_files or base_enotis or base_local:
                     with st.expander(f"⚖️ Rekod Penguatkuasaan Klinik Seksyen 10(2) Akta 342 Sedia Ada ({len(df_enf_342)} Pemeriksaan)"):
                         st.dataframe(df_enf_342, use_container_width=True, hide_index=True)
 
-                # --- POA CAWANGAN SURVELAN 2026 (BIDANG 2, ISU 2): LAPORAN AKHIR WABAK <= 30 HARI DARI TARIKH TAMAT WABAK ---
-                st.markdown("---")
-                st.subheader("📑 POA Survelan 2026 (Bidang 2): Prestasi Laporan Akhir Wabak ≤ 30 Hari dari Tarikh Tamat Wabak")
+               # --- PENANDA AKHIR MODUL 1 & PENGAWAL PAPARAN MODUL 2, 3 & 4 ---
+                st.markdown('<div id="sw-mod1-end"></div>', unsafe_allow_html=True)
 
-                lap_ref_col1, lap_ref_col2 = st.columns([1.3, 1.7])
-                with lap_ref_col1:
-                    lap_eval_dt = st.date_input(
-                        "📅 Tarikh Penilaian Semasa:",
-                        value=today_my.date() if today_my >= data_ref_date else data_ref_date.date(),
-                        key="ai_lap_akhir_eval_dt",
-                    )
-                with lap_ref_col2:
-                    lap_filter_mode = st.selectbox(
-                        "🗂️ Tapis Senarai Laporan Akhir Wabak:",
-                        options=[
-                            "Belum Dihantar Sahaja (Tindakan Segera IO)",
-                            "Semua Tidak Capai ≤30 Hari (Belum Hantar + Selesai >30 Hari dari Tamat)",
-                            "Semua Rekod Wabak Tahun Semasa (Keseluruhan)",
-                        ],
-                        index=0,
-                        key="ai_lap_akhir_filter_mode",
-                    )
-
+                _def_lap_dt = today_my.date() if today_my >= data_ref_date else data_ref_date.date()
+                lap_eval_dt = st.session_state.get("ai_lap_akhir_eval_dt", _def_lap_dt)
                 df_ob_eval = df_ob[df_ob["Epid_Tahun"] == curr_yr].copy() if not df_ob.empty else pd.DataFrame()
                 df_lap_audit, df_lap_io, lap_meta = compute_final_report_delay_audit(df_ob_eval, pd.Timestamp(lap_eval_dt))
 
-                lk_a1, lk_a2, lk_a3, lk_a4 = st.columns(4)
-                with lk_a1:
-                    st.markdown(
-                        build_glass_kpi_html(
-                            "Pencapaian ≤30h (vs PKD 95%)",
-                            f"{lap_meta['pct_30d']:.1f}%",
-                            f"PKD 95%: <b>{lap_meta['status_pkd_95']}</b> ({lap_meta['patuh_30d_num']}/{lap_meta['tamat_den']} • Varians {lap_meta['gap_pkd_95']:+d})",
-                            "🎯 Sasaran PKD / JKN (≥95%) — Laporan Akhir ≤30 Hari dari Tamat",
-                            "Mengukur peratus laporan akhir wabak tahun semasa yang diterima dalam tempoh ≤30 hari daripada Tarikh Tamat Wabak berbanding sasaran PKD/JKN (95%). Wabak masih AKTIF dikecualikan daripada penyebut.",
-                            "(Bil. Laporan Akhir Diterima ≤30 Hari dari Tarikh Tamat ÷ Jumlah Wabak Tamat) × 100%",
-                            f"<b>Pengangka:</b> {lap_meta['patuh_30d_num']} laporan patuh ≤30h ÷ <b>Penyebut:</b> {lap_meta['tamat_den']} wabak tamat ({lap_meta['aktif_excl']} aktif dikecualikan) = <b>{lap_meta['pct_30d']:.2f}%</b> (Perlu ≥{lap_meta['req_pkd_95']} laporan untuk 95%).",
-                            accent_color="#059669" if lap_meta["pct_30d"] >= 95.0 else "#dc2626",
-                        ),
-                        unsafe_allow_html=True,
-                    )
-                with lk_a2:
-                    st.markdown(
-                        build_glass_kpi_html(
-                            "Penanda Aras CPRC KKM (85%)",
-                            lap_meta["status_kkm_85"],
-                            f"Min KKM (85%): <b>{lap_meta['req_kkm_85']} laporan</b> (Varians <b>{lap_meta['gap_kkm_85']:+d}</b>)",
-                            "🏛️ Sasaran CPRC KKM (≥85%) — Laporan Akhir ≤30 Hari dari Tamat",
-                            "Menilai prestasi semasa PKD berbanding sasaran kebangsaan CPRC KKM iaitu sekurang-kurangnya 85% laporan akhir wabak dihantar dalam tempoh 30 hari dari tarikh tamat wabak.",
-                            "Varians KKM = Bil. Patuh ≤30h − ⌈0.85 × Jumlah Wabak Tamat⌉",
-                            f"Pencapaian <b>{lap_meta['pct_30d']:.2f}%</b> ({lap_meta['patuh_30d_num']}/{lap_meta['tamat_den']}) berbanding minimum KKM <b>{lap_meta['req_kkm_85']} laporan</b> = <b>{lap_meta['status_kkm_85']} ({lap_meta['gap_kkm_85']:+d})</b>.",
-                            accent_color="#059669" if lap_meta["pct_30d"] >= 85.0 else "#dc2626",
-                        ),
-                        unsafe_allow_html=True,
-                    )
-                with lk_a3:
-                    st.markdown(
-                        build_glass_kpi_html(
-                            "Wabak Tamat Belum Hantar",
-                            str(lap_meta["belum_tamat_total"]),
-                            f"Lewat >30h: <b style='color:#dc2626;'>{lap_meta['belum_lewat_30d']}</b> • Zon JKN (26–30h): <b>{lap_meta['belum_zon_jkn_25d']}</b>",
-                            "⏳ Laporan Akhir Wabak Tamat Yang Belum Dihantar",
-                            "Memecahkan laporan wabak tamat yang belum dihantar kepada yang telah melepasi 30 hari KKM, yang berada dalam zon amaran 26–30 hari (melepasi buffer +25 hari JKN), dan yang masih ≤25 hari.",
-                            "Due JKN = Tarikh Tamat + 25 Hari  |  Due CPRC KKM = Tarikh Tamat + 30 Hari",
-                            f"Lewat >30h KKM: <b>{lap_meta['belum_lewat_30d']}</b> | Zon Amaran JKN (26–30h): <b>{lap_meta['belum_zon_jkn_25d']}</b> | Dalam Tempoh (≤25h): <b>{lap_meta['belum_dalam_tempoh']}</b>.",
-                            accent_color="#dc2626" if lap_meta["belum_lewat_30d"] > 0 else ("#d97706" if lap_meta["belum_tamat_total"] > 0 else "#059669"),
-                        ),
-                        unsafe_allow_html=True,
-                    )
-                with lk_a4:
-                    st.markdown(
-                        build_glass_kpi_html(
-                            "Selesai Tetapi >30 Hari",
-                            str(lap_meta["selesai_lewat_30d"]),
-                            f"Maks lewat direkodkan: <b>{lap_meta['max_hari_lewat']} hari</b>",
-                            "🟠 Laporan Selesai Tetapi Melebihi Had 30 Hari dari Tamat",
-                            "Laporan akhir yang telah selesai dimuat naik tetapi tarikh penghantarannya melebihi 30 hari daripada Tarikh Tamat Wabak (tidak dikira dalam pengangka POA).",
-                            "Tempoh Hantar = Tarikh Upload Laporan − Tarikh Tamat Wabak > 30 Hari",
-                            f"<b>{lap_meta['selesai_lewat_30d']} laporan selesai</b> dihantar melebihi 30 hari selepas tarikh wabak tamat.",
-                            accent_color="#d97706" if lap_meta["selesai_lewat_30d"] > 0 else "#059669",
-                        ),
-                        unsafe_allow_html=True,
-                    )
+                if ai_t2_sec in (AI_T2_MOD_LAP, AI_T2_MOD_ALL):
+                    if ai_t2_sec == AI_T2_MOD_ALL:
+                        st.markdown("---")
+                    st.subheader("📑 POA Survelan 2026 (Bidang 2): Prestasi Laporan Akhir Wabak ≤ 30 Hari dari Tarikh Tamat Wabak")
 
-                if not df_lap_audit.empty:
-                    if "Belum Dihantar Sahaja" in lap_filter_mode:
-                        df_lap_view = df_lap_audit[df_lap_audit["Status Laporan"] == "BELUM DIHANTAR"].copy()
-                    elif "Semua Tidak Capai" in lap_filter_mode:
-                        df_lap_view = df_lap_audit[
-                            (df_lap_audit["Status Wabak"] == "TAMAT")
-                            & (df_lap_audit["Kategori POA"] != "PATUH POA (≤30H DARI TAMAT)")
-                        ].copy()
-                    else:
-                        df_lap_view = df_lap_audit.copy()
+                    lap_ref_col1, lap_ref_col2 = st.columns([1.3, 1.7])
+                    with lap_ref_col1:
+                        lap_eval_dt = st.date_input(
+                            "📅 Tarikh Penilaian Semasa:",
+                            value=_def_lap_dt,
+                            key="ai_lap_akhir_eval_dt",
+                        )
+                    with lap_ref_col2:
+                        lap_filter_mode = st.selectbox(
+                            "🗂️ Tapis Senarai Laporan Akhir Wabak:",
+                            options=[
+                                "Belum Dihantar Sahaja (Tindakan Segera IO)",
+                                "Semua Tidak Capai ≤30 Hari (Belum Hantar + Selesai >30 Hari dari Tamat)",
+                                "Semua Rekod Wabak Tahun Semasa (Keseluruhan)",
+                            ],
+                            index=0,
+                            key="ai_lap_akhir_filter_mode",
+                        )
 
-                    lc_1, lc_2 = st.columns([0.95, 1.35])
-                    with lc_1:
-                        if not df_lap_io.empty:
-                            plot_io = df_lap_io.sort_values(
-                                by=["Belum Hantar (Lewat >30h)", "Selesai (>30h)", "Patuh (≤30h)"],
-                                ascending=[True, True, True],
-                            )
-                            fig_lap_io = go.Figure()
-                            fig_lap_io.add_trace(go.Bar(
-                                y=plot_io["Pegawai Penyiasat (IO)"],
-                                x=plot_io["Belum Hantar (Lewat >30h)"],
-                                orientation="h",
-                                name="Belum Hantar (>30h KKM)",
-                                marker_color="#dc2626",
-                            ))
-                            fig_lap_io.add_trace(go.Bar(
-                                y=plot_io["Pegawai Penyiasat (IO)"],
-                                x=plot_io["Belum Hantar (≤30h)"],
-                                orientation="h",
-                                name="Belum Hantar (≤30h)",
-                                marker_color="#38bdf8",
-                            ))
-                            fig_lap_io.add_trace(go.Bar(
-                                y=plot_io["Pegawai Penyiasat (IO)"],
-                                x=plot_io["Selesai (>30h)"],
-                                orientation="h",
-                                name="Selesai (Lewat >30h)",
-                                marker_color="#f59e0b",
-                            ))
-                            fig_lap_io.add_trace(go.Bar(
-                                y=plot_io["Pegawai Penyiasat (IO)"],
-                                x=plot_io["Patuh (≤30h)"],
-                                orientation="h",
-                                name="Patuh POA (≤30h)",
-                                marker_color="#10b981",
-                            ))
-                            fig_lap_io.update_layout(
-                                barmode="stack",
-                                height=340,
-                                xaxis_title="Bilangan Wabak Tamat",
-                                yaxis_title="",
-                                margin=dict(t=16, b=10, l=10, r=14),
-                                paper_bgcolor="rgba(255,255,255,0.75)",
-                                plot_bgcolor="rgba(255,255,255,0.55)",
-                                legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
-                            )
-                            st.plotly_chart(fig_lap_io, use_container_width=True, key="ai_lap_akhir_io_bar")
+                    df_lap_audit, df_lap_io, lap_meta = compute_final_report_delay_audit(df_ob_eval, pd.Timestamp(lap_eval_dt))
 
-                    with lc_2:
-                        disp_cols_lap = [
-                            "No. Rujukan", "ME", "Penyakit", "Lokaliti / Premis",
-                            "Pegawai Penyiasat (IO)", "Tarikh Tamat", "Due JKN (+25h)",
-                            "Due KKM (+30h)", "Tkh Hantar", "Kategori POA", "Ringkasan Masa",
-                        ]
-                        lap_badges = {
-                            "Kategori POA": {
-                                "BELUM HANTAR (LEWAT >30H KKM)": ("#fee2e2", "#991b1b"),
-                                "AMARAN JKN (>25H • BAKI ≤5H KE KKM)": ("#fef3c7", "#92400e"),
-                                "DALAM TEMPOH (≤25H)": ("#e0f2fe", "#075985"),
-                                "SELESAI (LEWAT >30H DARI TAMAT)": ("#ffedd5", "#9a3412"),
-                                "PATUH POA (≤30H DARI TAMAT)": ("#dcfce7", "#166534"),
-                                "WABAK MASIH AKTIF (DIKECUALIKAN)": ("#f1f5f9", "#475569"),
-                            }
-                        }
+                    lk_a1, lk_a2, lk_a3, lk_a4 = st.columns(4)
+                    with lk_a1:
                         st.markdown(
-                            build_ai_hover_card_html(
-                                "aud_lap_akhir_card",
-                                f"📋 Jadual Prestasi Laporan Akhir Wabak ≤30 Hari dari Tamat ({len(df_lap_view)} Rekod)",
-                                df_to_styled_html_table(df_lap_view[disp_cols_lap].head(35), badge_cols=lap_badges),
-                                "📑 POA Cawangan Survelan 2026 (Bidang 2, Isu 2)",
-                                "Menunjukkan Tarikh Tamat Wabak, tarikh buffer JKN (+25 hari), tarikh akhir rasmi CPRC KKM (+30 hari), serta bilangan hari lewat/baki bagi setiap wabak.",
-                                "Pencapaian (%) = (Bil. Laporan Diterima ≤30 Hari dari Tarikh Tamat ÷ Jumlah Wabak Tamat) × 100% [Sasaran PKD: 95% | KKM: 85%]",
-                                f"Pencapaian semasa: <b>{lap_meta['pct_30d']:.2f}% ({lap_meta['patuh_30d_num']}/{lap_meta['tamat_den']})</b>.",
+                            build_glass_kpi_html(
+                                "Pencapaian ≤30h (vs PKD 95%)",
+                                f"{lap_meta['pct_30d']:.1f}%",
+                                f"PKD 95%: <b>{lap_meta['status_pkd_95']}</b> ({lap_meta['patuh_30d_num']}/{lap_meta['tamat_den']} • Varians {lap_meta['gap_pkd_95']:+d})",
+                                "🎯 Sasaran PKD / JKN (≥95%) — Laporan Akhir ≤30 Hari dari Tamat",
+                                "Mengukur peratus laporan akhir wabak tahun semasa yang diterima dalam tempoh ≤30 hari daripada Tarikh Tamat Wabak berbanding sasaran PKD/JKN (95%). Wabak masih AKTIF dikecualikan daripada penyebut.",
+                                "(Bil. Laporan Akhir Diterima ≤30 Hari dari Tarikh Tamat ÷ Jumlah Wabak Tamat) × 100%",
+                                f"<b>Pengangka:</b> {lap_meta['patuh_30d_num']} laporan patuh ≤30h ÷ <b>Penyebut:</b> {lap_meta['tamat_den']} wabak tamat ({lap_meta['aktif_excl']} aktif dikecualikan) = <b>{lap_meta['pct_30d']:.2f}%</b> (Perlu ≥{lap_meta['req_pkd_95']} laporan untuk 95%).",
+                                accent_color="#059669" if lap_meta["pct_30d"] >= 95.0 else "#dc2626",
                             ),
                             unsafe_allow_html=True,
                         )
-                        csv_lap_cols = [
-                            "No. Rujukan", "ME", "Sub-Unit", "Penyakit", "Lokaliti / Premis",
-                            "Pegawai Penyiasat (IO)", "Status Wabak", "Onset Terakhir", "Tarikh Tamat",
-                            "Due JKN (+25h)", "Due KKM (+30h)", "Tkh Hantar", "Status Laporan",
-                            "Kategori POA", "Hari Dari Tamat", "Lewat >30h (Hari)", "Ringkasan Masa",
-                        ]
-                        st.download_button(
-                            "📥 Muat Turun Audit Laporan Akhir Wabak ≤30 Hari dari Tamat (.CSV)",
-                            data=df_to_excel_safe_csv_bytes(df_lap_view[csv_lap_cols]),
-                            file_name=f"Audit_POA_Laporan_Akhir_30Hari_Tamat_{curr_yr}.csv",
-                            mime="text/csv",
-                            use_container_width=True,
+                    with lk_a2:
+                        st.markdown(
+                            build_glass_kpi_html(
+                                "Penanda Aras CPRC KKM (85%)",
+                                lap_meta["status_kkm_85"],
+                                f"Min KKM (85%): <b>{lap_meta['req_kkm_85']} laporan</b> (Varians <b>{lap_meta['gap_kkm_85']:+d}</b>)",
+                                "🏛️ Sasaran CPRC KKM (≥85%) — Laporan Akhir ≤30 Hari dari Tamat",
+                                "Menilai prestasi semasa PKD berbanding sasaran kebangsaan CPRC KKM iaitu sekurang-kurangnya 85% laporan akhir wabak dihantar dalam tempoh 30 hari dari tarikh tamat wabak.",
+                                "Varians KKM = Bil. Patuh ≤30h − ⌈0.85 × Jumlah Wabak Tamat⌉",
+                                f"Pencapaian <b>{lap_meta['pct_30d']:.2f}%</b> ({lap_meta['patuh_30d_num']}/{lap_meta['tamat_den']}) berbanding minimum KKM <b>{lap_meta['req_kkm_85']} laporan</b> = <b>{lap_meta['status_kkm_85']} ({lap_meta['gap_kkm_85']:+d})</b>.",
+                                accent_color="#059669" if lap_meta["pct_30d"] >= 85.0 else "#dc2626",
+                            ),
+                            unsafe_allow_html=True,
                         )
-                else:
-                    st.info("Muat naik buku kerja tempatan CDC & Survelan (helaian LAPORAN WABAK) untuk memantau prestasi laporan akhir.")
+                    with lk_a3:
+                        st.markdown(
+                            build_glass_kpi_html(
+                                "Wabak Tamat Belum Hantar",
+                                str(lap_meta["belum_tamat_total"]),
+                                f"Lewat >30h: <b style='color:#dc2626;'>{lap_meta['belum_lewat_30d']}</b> • Zon JKN (26–30h): <b>{lap_meta['belum_zon_jkn_25d']}</b>",
+                                "⏳ Laporan Akhir Wabak Tamat Yang Belum Dihantar",
+                                "Memecahkan laporan wabak tamat yang belum dihantar kepada yang telah melepasi 30 hari KKM, yang berada dalam zon amaran 26–30 hari (melepasi buffer +25 hari JKN), dan yang masih ≤25 hari.",
+                                "Due JKN = Tarikh Tamat + 25 Hari  |  Last Hantar KKM = Tarikh Tamat + 29 Hari (30h Inklusif)",
+                                f"Lewat >30h KKM: <b>{lap_meta['belum_lewat_30d']}</b> | Zon Amaran JKN (26–30h): <b>{lap_meta['belum_zon_jkn_25d']}</b> | Dalam Tempoh (≤25h): <b>{lap_meta['belum_dalam_tempoh']}</b>.",
+                                accent_color="#dc2626" if lap_meta["belum_lewat_30d"] > 0 else ("#d97706" if lap_meta["belum_tamat_total"] > 0 else "#059669"),
+                            ),
+                            unsafe_allow_html=True,
+                        )
+                    with lk_a4:
+                        st.markdown(
+                            build_glass_kpi_html(
+                                "Selesai Tetapi >30 Hari",
+                                str(lap_meta["selesai_lewat_30d"]),
+                                f"Maks lewat direkodkan: <b>{lap_meta['max_hari_lewat']} hari</b>",
+                                "🟠 Laporan Selesai Tetapi Melebihi Had 30 Hari dari Tamat",
+                                "Laporan akhir yang telah selesai dimuat naik tetapi tarikh penghantarannya melebihi 30 hari daripada Tarikh Tamat Wabak (tidak dikira dalam pengangka POA).",
+                                "Tempoh Hantar = Tarikh Upload Laporan − Tarikh Tamat Wabak > 30 Hari",
+                                f"<b>{lap_meta['selesai_lewat_30d']} laporan selesai</b> dihantar melebihi 30 hari selepas tarikh wabak tamat.",
+                                accent_color="#d97706" if lap_meta["selesai_lewat_30d"] > 0 else "#059669",
+                            ),
+                            unsafe_allow_html=True,
+                        )
 
-                # --- KAD SKOR INTERAKTIF LENGKAP 18 INDIKATOR POA CAWANGAN SURVELAN 2026 ---
-                render_poa_cawangan_survelan_2026_scorecard(
-                    df_all_cases=df_all_cases,
-                    df_ob_eval=df_ob_eval,
-                    lap_meta=lap_meta,
-                    curr_yr=curr_yr,
-                    max_me_yr=max_me_yr,
-                    eval_date=pd.Timestamp(lap_eval_dt),
-                    privacy_on=privacy_on,
-                )
+                    if not df_lap_audit.empty:
+                        if "Belum Dihantar Sahaja" in lap_filter_mode:
+                            df_lap_view = df_lap_audit[df_lap_audit["Status Laporan"] == "BELUM DIHANTAR"].copy()
+                        elif "Semua Tidak Capai" in lap_filter_mode:
+                            df_lap_view = df_lap_audit[
+                                (df_lap_audit["Status Wabak"] == "TAMAT")
+                                & (df_lap_audit["Kategori POA"] != "PATUH POA (≤30H DARI TAMAT)")
+                            ].copy()
+                        else:
+                            df_lap_view = df_lap_audit.copy()
+
+                        lc_1, lc_2 = st.columns([0.95, 1.35])
+                        with lc_1:
+                            if not df_lap_io.empty:
+                                plot_io = df_lap_io.sort_values(
+                                    by=["Belum Hantar (Lewat >30h)", "Selesai (>30h)", "Patuh (≤30h)"],
+                                    ascending=[True, True, True],
+                                )
+                                fig_lap_io = go.Figure()
+                                fig_lap_io.add_trace(go.Bar(
+                                    y=plot_io["Pegawai Penyiasat (IO)"],
+                                    x=plot_io["Belum Hantar (Lewat >30h)"],
+                                    orientation="h",
+                                    name="Belum Hantar (>30h KKM)",
+                                    marker_color="#dc2626",
+                                ))
+                                fig_lap_io.add_trace(go.Bar(
+                                    y=plot_io["Pegawai Penyiasat (IO)"],
+                                    x=plot_io["Belum Hantar (≤30h)"],
+                                    orientation="h",
+                                    name="Belum Hantar (≤30h)",
+                                    marker_color="#38bdf8",
+                                ))
+                                fig_lap_io.add_trace(go.Bar(
+                                    y=plot_io["Pegawai Penyiasat (IO)"],
+                                    x=plot_io["Selesai (>30h)"],
+                                    orientation="h",
+                                    name="Selesai (Lewat >30h)",
+                                    marker_color="#f59e0b",
+                                ))
+                                fig_lap_io.add_trace(go.Bar(
+                                    y=plot_io["Pegawai Penyiasat (IO)"],
+                                    x=plot_io["Patuh (≤30h)"],
+                                    orientation="h",
+                                    name="Patuh POA (≤30h)",
+                                    marker_color="#10b981",
+                                ))
+                                fig_lap_io.update_layout(
+                                    barmode="stack",
+                                    height=340,
+                                    xaxis_title="Bilangan Wabak Tamat",
+                                    yaxis_title="",
+                                    margin=dict(t=16, b=10, l=10, r=14),
+                                    paper_bgcolor="rgba(255,255,255,0.75)",
+                                    plot_bgcolor="rgba(255,255,255,0.55)",
+                                    legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+                                )
+                                st.plotly_chart(fig_lap_io, use_container_width=True, key="ai_lap_akhir_io_bar")
+
+                        with lc_2:
+                            disp_cols_lap = [
+                                "No. Rujukan", "ME", "Penyakit", "Lokaliti / Premis",
+                                "Pegawai Penyiasat (IO)", "Tarikh Tamat", "Due JKN (+25h)",
+                                "Due KKM (+30h)", "Tkh Hantar", "Kategori POA", "Ringkasan Masa",
+                            ]
+                            lap_badges = {
+                                "Kategori POA": {
+                                    "BELUM HANTAR (LEWAT >30H KKM)": ("#fee2e2", "#991b1b"),
+                                    "AMARAN JKN (>25H • BAKI ≤5H KE KKM)": ("#fef3c7", "#92400e"),
+                                    "DALAM TEMPOH (≤25H)": ("#e0f2fe", "#075985"),
+                                    "SELESAI (LEWAT >30H DARI TAMAT)": ("#ffedd5", "#9a3412"),
+                                    "PATUH POA (≤30H DARI TAMAT)": ("#dcfce7", "#166534"),
+                                    "WABAK MASIH AKTIF (DIKECUALIKAN)": ("#f1f5f9", "#475569"),
+                                }
+                            }
+                            st.markdown(
+                                build_ai_hover_card_html(
+                                    "aud_lap_akhir_card",
+                                    f"📋 Jadual Prestasi Laporan Akhir Wabak ≤30 Hari dari Tamat ({len(df_lap_view)} Rekod)",
+                                    df_to_styled_html_table(df_lap_view[disp_cols_lap].head(35), badge_cols=lap_badges),
+                                    "📑 POA Cawangan Survelan 2026 (Bidang 2, Isu 2)",
+                                    "Menunjukkan Tarikh Tamat Wabak, tarikh buffer JKN (+25 hari), tarikh akhir rasmi CPRC KKM (+30 hari inklusif), serta bilangan hari lewat/baki bagi setiap wabak.",
+                                    "Pencapaian (%) = (Bil. Laporan Diterima ≤30 Hari dari Tarikh Tamat ÷ Jumlah Wabak Tamat) × 100% [Sasaran PKD: 95% | KKM: 85%]",
+                                    f"Pencapaian semasa: <b>{lap_meta['pct_30d']:.2f}% ({lap_meta['patuh_30d_num']}/{lap_meta['tamat_den']})</b>.",
+                                ),
+                                unsafe_allow_html=True,
+                            )
+                            csv_lap_cols = [
+                                "No. Rujukan", "ME", "Sub-Unit", "Penyakit", "Lokaliti / Premis",
+                                "Pegawai Penyiasat (IO)", "Status Wabak", "Onset Terakhir", "Tarikh Tamat",
+                                "Due JKN (+25h)", "Due KKM (+30h)", "Tkh Hantar", "Status Laporan",
+                                "Kategori POA", "Hari Dari Tamat", "Lewat >30h (Hari)", "Ringkasan Masa",
+                            ]
+                            st.download_button(
+                                "📥 Muat Turun Audit Laporan Akhir Wabak ≤30 Hari dari Tamat (.CSV)",
+                                data=df_to_excel_safe_csv_bytes(df_lap_view[csv_lap_cols]),
+                                file_name=f"Audit_POA_Laporan_Akhir_30Hari_Tamat_{curr_yr}.csv",
+                                mime="text/csv",
+                                use_container_width=True,
+                            )
+                    else:
+                        st.info("Muat naik buku kerja tempatan CDC & Survelan (helaian LAPORAN WABAK) untuk memantau prestasi laporan akhir.")
+
+                if ai_t2_sec in (AI_T2_MOD_SENT, AI_T2_MOD_SURV, AI_T2_MOD_ALL):
+                    _sec_mode = (
+                        "SENTINEL"
+                        if ai_t2_sec == AI_T2_MOD_SENT
+                        else ("POA_SURVELAN" if ai_t2_sec == AI_T2_MOD_SURV else "ALL")
+                    )
+                    render_poa_cawangan_survelan_2026_scorecard(
+                        df_all_cases=df_all_cases,
+                        df_ob_eval=df_ob_eval,
+                        lap_meta=lap_meta,
+                        curr_yr=curr_yr,
+                        max_me_yr=max_me_yr,
+                        eval_date=pd.Timestamp(lap_eval_dt),
+                        privacy_on=privacy_on,
+                        view_section=_sec_mode,
+                    )
 
             with ai_t3:
                 qb1, qb2, qb3 = st.columns(3)
