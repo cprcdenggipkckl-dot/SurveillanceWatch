@@ -6856,6 +6856,7 @@ def render_ai_qa_visuals_and_response(question, analytics, anchor_date, embedded
 
 # =========================================================
 # TEMA VISUAL KHAS SURVEILLANCEWATCH (EMERALD BIO-SHIELD & DEEP TEAL)
+# + ENJIN HOVER SIFAR-LINDUNG GRAF & PANEL INSPEKTOR BAR TERPERINCI
 # =========================================================
 st.markdown(
     """
@@ -6936,12 +6937,12 @@ st.markdown(
     }
 
     /* 5. Kad KPI Liquid-Glass, Kad Analisis AI & Tab */
-    .ai-hover-card:not(.risk-exec-card) {
+    .ai-hover-card:not(.risk-exec-card):not(.sw-strip-badge-trigger) {
         background: linear-gradient(145deg, rgba(255, 255, 255, 0.90) 0%, rgba(240, 253, 250, 0.78) 100%) !important;
         border: 1px solid rgba(13, 148, 136, 0.24) !important;
         box-shadow: 0 10px 26px -8px rgba(6, 78, 59, 0.10) !important;
     }
-    .ai-hover-card:not(.risk-exec-card):hover {
+    .ai-hover-card:not(.risk-exec-card):not(.sw-strip-badge-trigger):hover {
         border-color: rgba(5, 150, 105, 0.52) !important;
         box-shadow: 0 16px 32px -8px rgba(6, 95, 70, 0.18) !important;
     }
@@ -7006,7 +7007,7 @@ st.markdown(
         border-left: 5px solid #0d9488 !important;
     }
 
-    /* 8. Portal Gelembung Audit Terapung (Dark Pine-Emerald Glass) */
+    /* 8. Portal Gelembung Audit Terapung — Kalis-Lindung Graf (Chart-Safe) */
     .ai-tooltip-bubble {
         background: linear-gradient(165deg, rgba(4, 47, 46, 0.97) 0%, rgba(15, 23, 42, 0.97) 100%) !important;
         border: 1px solid rgba(45, 212, 191, 0.38) !important;
@@ -7016,9 +7017,688 @@ st.markdown(
         color: #6ee7b7 !important;
         border-bottom-color: rgba(45, 212, 191, 0.28) !important;
     }
+    body.sw-cursor-on-chart .ai-tooltip-bubble {
+        opacity: 0 !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+    }
+
+    /* 9. Jalur Tajuk Graf Baharu — Hanya Lencana Kanan Membuka Info ke ATAS (Tidak Menutup Graf!) */
+    .sw-graph-strip-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        background: linear-gradient(90deg, rgba(255, 255, 255, 0.92) 0%, rgba(236, 253, 245, 0.88) 100%);
+        border: 1px solid rgba(13, 148, 136, 0.28);
+        border-left: 4px solid #059669;
+        border-radius: 12px;
+        padding: 7px 12px;
+        margin: 6px 0 4px 0;
+    }
+    .sw-graph-strip-title {
+        font-weight: 800;
+        font-size: 0.86rem;
+        color: #064e3b;
+        line-height: 1.3;
+    }
+    .sw-strip-badge-trigger {
+        position: relative !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 5px !important;
+        background: #d1fae5 !important;
+        color: #065f46 !important;
+        border: 1px solid rgba(5, 150, 105, 0.38) !important;
+        border-radius: 999px !important;
+        padding: 3px 10px !important;
+        font-size: 0.73rem !important;
+        font-weight: 800 !important;
+        cursor: help !important;
+        white-space: nowrap !important;
+        flex-shrink: 0 !important;
+        box-shadow: none !important;
+    }
+    .sw-strip-badge-trigger:hover {
+        background: #059669 !important;
+        color: #ffffff !important;
+    }
+    .sw-strip-badge-trigger > .ai-tooltip-bubble {
+        top: auto !important;
+        bottom: calc(100% + 10px) !important;
+        right: 0 !important;
+        left: auto !important;
+        width: min(430px, 88vw) !important;
+        z-index: 99999 !important;
+    }
+
+    /* 10. Panel Inspektor Bar & Titik Graf (Sifar Lindung Kanvas Graf!) */
+    .js-plotly-plot.sw-hide-svg-hover .hoverlayer {
+        opacity: 0 !important;
+        pointer-events: none !important;
+    }
+    .js-plotly-plot .hoverlayer .hovertext {
+        opacity: 0.85 !important;
+        pointer-events: none !important;
+    }
+    .sw-chart-hud-bar {
+        background: linear-gradient(135deg, rgba(240, 253, 250, 0.96) 0%, rgba(255, 255, 255, 0.96) 100%);
+        border: 1px solid rgba(13, 148, 136, 0.32);
+        border-left: 4px solid #0d9488;
+        border-radius: 11px;
+        padding: 7px 12px;
+        margin: -6px 0 12px 0;
+        font-size: 0.78rem;
+        color: #1e293b;
+        box-shadow: 0 4px 14px -6px rgba(6, 78, 59, 0.14);
+        transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .sw-chart-hud-bar.sw-hud-pinned {
+        border-left-color: #d97706 !important;
+        background: linear-gradient(135deg, rgba(255, 251, 235, 0.97) 0%, rgba(255, 255, 255, 0.97) 100%) !important;
+    }
+    .sw-hud-idle {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        color: #475569;
+        font-size: 0.76rem;
+    }
+    .sw-hud-top-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 5px;
+    }
+    .sw-hud-metrics-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 4px;
+    }
+    .sw-hud-chip {
+        background: #ffffff;
+        border: 1px solid rgba(13, 148, 136, 0.25);
+        border-radius: 7px;
+        padding: 2px 8px;
+        font-size: 0.75rem;
+        color: #0f172a;
+    }
+    .sw-hud-chip b {
+        color: #065f46;
+    }
+    .sw-hud-siblings {
+        font-size: 0.74rem;
+        color: #334155;
+        background: rgba(204, 251, 241, 0.38);
+        border-radius: 6px;
+        padding: 3px 8px;
+    }
+    .sw-hud-btn {
+        background: #e2e8f0;
+        color: #334155;
+        border: 1px solid #cbd5e1;
+        border-radius: 999px;
+        padding: 1px 8px;
+        font-size: 0.70rem;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .sw-hud-btn:hover {
+        background: #ccfbf1;
+        color: #064e3b;
+        border-color: #0d9488;
+    }
     </style>
     """,
     unsafe_allow_html=True,
+)
+
+
+def build_graph_info_strip_html(
+    title_html,
+    tooltip_title="",
+    relevance_html="",
+    formula_html="",
+    current_calc_html="",
+    conclusion_html="",
+    *extra_args,
+    **extra_kwargs,
+):
+    """
+    Jalur tajuk graf kalis-lindung: tajuk dipaparkan jelas di sebelah kiri tanpa menghalang kursor,
+    manakala gelembung metodologi hanya muncul apabila kursor menyentuh lencana 'ℹ️ Metodologi & Formula' di kanan
+    dan terbuka ke ATAS supaya tidak sesekali menutup bar atau garisan graf di bawahnya.
+    """
+    conc_block = f'<div class="tooltip-section" style="margin-top:6px;">{conclusion_html}</div>' if conclusion_html else ""
+    bubble = (
+        f'<div class="ai-tooltip-bubble">'
+        f'<div class="tooltip-title">{tooltip_title}</div>'
+        f'<div class="tooltip-section"><b>🎯 Kepentingan & Tujuan:</b><br>{relevance_html}</div>'
+        f'<div class="tooltip-section"><b>🧮 Formula & Pengiraan:</b><div class="tooltip-formula">{formula_html}</div></div>'
+        f'<div class="tooltip-current"><b>📊 Angka Semasa & Interpretasi:</b><br>{current_calc_html}{conc_block}</div>'
+        f"</div>"
+    )
+    return (
+        f'<div class="sw-graph-strip-bar">'
+        f'<div class="sw-graph-strip-title">{title_html}</div>'
+        f'<div class="ai-hover-card sw-strip-badge-trigger" title="Arahkan kursor untuk metodologi & formula">'
+        f'<span>ℹ️ Metodologi & Formula</span>'
+        f"{bubble}"
+        f"</div></div>"
+    )
+
+
+def _sw_is_chronological_label(s):
+    u = str(s).strip().upper()
+    if re.match(r"^(ME|EW)\s*\d+", u):
+        return True
+    if re.match(r"^\d{4}[-/]\d{1,2}", u) or re.match(r"^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}", u):
+        return True
+    if u in {
+        "ISNIN", "SELASA", "RABU", "KHAMIS", "JUMAAT", "SABTU", "AHAD",
+        "JAN", "FEB", "MAC", "APR", "MEI", "JUN", "JUL", "OGO", "SEP", "OKT", "NOV", "DIS",
+    }:
+        return True
+    return False
+
+
+def _sw_enrich_plotly_figure(fig, hud_id):
+    """Memperkaya setiap bar & titik graf dengan konteks penuh untuk Panel Inspektor Bar tanpa menutup kanvas graf."""
+    if fig is None or not hasattr(fig, "data") or len(fig.data) == 0:
+        return fig, False
+
+    has_map = any(
+        getattr(tr, "type", "") in ("scattermapbox", "choroplethmapbox", "scattergeo", "choropleth")
+        for tr in fig.data
+    )
+    if has_map:
+        return fig, False
+
+    barmode = getattr(fig.layout, "barmode", None) or "group"
+    y_title = str(getattr(getattr(fig.layout, "yaxis", None), "title", None) and getattr(fig.layout.yaxis.title, "text", "") or "")
+    x_title = str(getattr(getattr(fig.layout, "xaxis", None), "title", None) and getattr(fig.layout.xaxis.title, "text", "") or "")
+
+    cat_lookup = {}
+    trace_stats = []
+
+    for t_idx, tr in enumerate(fig.data):
+        t_type = getattr(tr, "type", "")
+        if t_type not in ("bar", "scatter", "scattergl"):
+            trace_stats.append({"t_type": t_type, "n_valid": 0})
+            continue
+
+        is_horiz = (t_type == "bar") and (getattr(tr, "orientation", "v") == "h")
+        raw_cats = tr.y if is_horiz else tr.x
+        raw_vals = tr.x if is_horiz else tr.y
+        cats = list(raw_cats) if raw_cats is not None else []
+        vals_raw = list(raw_vals) if raw_vals is not None else []
+
+        num_vals = []
+        for v in vals_raw:
+            try:
+                fv = float(v) if v is not None else np.nan
+            except Exception:
+                fv = np.nan
+            num_vals.append(fv)
+
+        t_name = re.sub(r"<[^>]+>", "", str(getattr(tr, "name", None) or f"Siri {t_idx + 1}")).strip()
+        htext_raw = getattr(tr, "hovertext", None)
+        htext_list = list(htext_raw) if isinstance(htext_raw, (list, tuple, np.ndarray, pd.Series)) else None
+
+        old_ht = str(getattr(tr, "hovertemplate", None) or "")
+        existing_cd = getattr(tr, "customdata", None)
+        true_vals = []
+        for i_p, fv in enumerate(num_vals):
+            if (
+                existing_cd is not None
+                and i_p < len(existing_cd)
+                and not isinstance(existing_cd[i_p], (list, tuple, dict, np.ndarray))
+                and "%{customdata}" in old_ht
+            ):
+                try:
+                    true_vals.append(float(existing_cd[i_p]))
+                    continue
+                except Exception:
+                    pass
+            true_vals.append(fv)
+
+        for c_val, f_val in zip(cats, true_vals):
+            c_key = str(c_val)
+            if pd.notna(f_val):
+                cat_lookup.setdefault(c_key, []).append((t_idx, t_name, t_type, f_val))
+
+        valid_pairs = [(str(c), v) for c, v in zip(cats, true_vals) if pd.notna(v)]
+        valid_arr = np.array([v for _, v in valid_pairs], dtype=float)
+        if len(valid_arr) > 0:
+            s_sum = float(np.sum(valid_arr))
+            s_mean = float(np.mean(valid_arr))
+            s_med = float(np.median(valid_arr))
+            max_pair = max(valid_pairs, key=lambda x: x[1])
+            order_desc = sorted(set(valid_arr), reverse=True)
+            rank_map = {vu: rk + 1 for rk, vu in enumerate(order_desc)}
+            n_valid = len(valid_arr)
+        else:
+            s_sum, s_mean, s_med, max_pair, rank_map, n_valid = 0.0, 0.0, 0.0, ("-", 0.0), {}, 0
+
+        is_chrono = sum(1 for c in cats[:6] if _sw_is_chronological_label(c)) >= max(1, min(len(cats[:6]), 2))
+
+        trace_stats.append({
+            "t_type": t_type,
+            "is_horiz": is_horiz,
+            "cats": cats,
+            "true_vals": true_vals,
+            "t_name": t_name,
+            "htext_list": htext_list,
+            "old_ht": old_ht,
+            "sum": s_sum,
+            "mean": s_mean,
+            "median": s_med,
+            "max_cat": max_pair[0],
+            "max_val": float(max_pair[1]),
+            "rank_map": rank_map,
+            "n_valid": n_valid,
+            "is_chrono": is_chrono,
+        })
+
+    for t_idx, tr in enumerate(fig.data):
+        ts = trace_stats[t_idx]
+        if ts.get("n_valid", 0) == 0:
+            continue
+
+        is_yaxis2 = getattr(tr, "yaxis", "y") == "y2"
+        y2_title = str(getattr(getattr(fig.layout, "yaxis2", None), "title", None) and getattr(fig.layout.yaxis2.title, "text", "") or "")
+        ax_title = x_title if ts["is_horiz"] else (y2_title if is_yaxis2 else y_title)
+        is_pct = (
+            ("%" in ax_title)
+            or ("%" in ts["t_name"])
+            or any(k in ts["t_name"].upper() for k in ["KADAR", "PENCAPAIAN", "SASARAN", "POSITIVITI"])
+        )
+        unit_s = "%" if is_pct else ""
+
+        rich_payloads = []
+        for i_pt, (c_val, f_val) in enumerate(zip(ts["cats"], ts["true_vals"])):
+            c_key = str(c_val)
+            desc_extra = ""
+            if ts["htext_list"] is not None and i_pt < len(ts["htext_list"]) and pd.notna(ts["htext_list"][i_pt]):
+                desc_extra = str(ts["htext_list"][i_pt]).strip()
+
+            if pd.isna(f_val):
+                rich_payloads.append({
+                    "cat": c_key,
+                    "series": ts["t_name"],
+                    "desc": desc_extra,
+                    "val_str": "Tiada Data",
+                    "share_str": "-",
+                    "stack_str": "",
+                    "vs_mean_str": "-",
+                    "delta_str": "-",
+                    "rank_str": "-",
+                    "siblings_str": "-",
+                })
+                continue
+
+            is_int_like = (not is_pct) and (abs(f_val - round(f_val)) < 1e-6)
+            if is_pct:
+                val_str = f"{f_val:.2f}%" if abs(f_val) < 10 and (abs(f_val - round(f_val, 1)) > 0.01) else f"{f_val:.1f}%"
+            elif is_int_like:
+                val_str = f"{int(round(f_val)):,}"
+            else:
+                val_str = f"{f_val:,.2f}"
+
+            if (not is_pct) and ts["sum"] > 0 and ts["t_type"] == "bar":
+                sh_pct = (f_val / ts["sum"]) * 100.0
+                tot_fmt = f"{int(round(ts['sum'])):,}" if abs(ts["sum"] - round(ts["sum"])) < 1e-6 else f"{ts['sum']:,.1f}"
+                share_str = f"{sh_pct:.1f}% drpd jumlah siri ({tot_fmt})"
+            else:
+                share_str = f"Purata: {ts['mean']:.1f}{unit_s} • Median: {ts['median']:.1f}{unit_s}"
+
+            peers = cat_lookup.get(c_key, [])
+            bar_peers = [(nm, vl) for (_, nm, tp, vl) in peers if tp == "bar"]
+            line_peers = [(nm, vl) for (_, nm, tp, vl) in peers if tp != "bar"]
+            stack_tot = sum(vl for _, vl in bar_peers) if (barmode == "stack" and len(bar_peers) > 1) else None
+
+            if stack_tot is not None and ts["t_type"] == "bar":
+                st_pct = (f_val / stack_tot * 100.0) if stack_tot > 0 else 0.0
+                st_tot_fmt = f"{int(round(stack_tot)):,}" if abs(stack_tot - round(stack_tot)) < 1e-6 else f"{stack_tot:,.1f}"
+                stack_str = f"{val_str} drpd {st_tot_fmt} ({st_pct:.1f}% dlm bar ini)"
+            elif barmode == "overlay" and len(bar_peers) == 2 and ts["t_type"] == "bar":
+                max_b = max(vl for _, vl in bar_peers)
+                min_b = min(vl for _, vl in bar_peers)
+                ov_pct = (min_b / max_b * 100.0) if max_b > 0 else 0.0
+                stack_str = f"Nisbah: {ov_pct:.1f}% ({min_b:g}/{max_b:g})"
+            else:
+                stack_str = ""
+
+            diff_m = f_val - ts["mean"]
+            vs_mean_str = f"{diff_m:+.1f}{unit_s} vs purata ({ts['mean']:.1f}{unit_s})"
+
+            if ts["is_chrono"]:
+                prev_val = ts["true_vals"][i_pt - 1] if i_pt > 0 else np.nan
+                prev_cat = str(ts["cats"][i_pt - 1]) if i_pt > 0 else ""
+                if pd.notna(prev_val):
+                    d_prev = f_val - prev_val
+                    if is_pct:
+                        delta_str = f"{d_prev:+.2f} mata% vs {prev_cat} ({prev_val:.1f}%)"
+                    elif is_int_like and abs(prev_val - round(prev_val)) < 1e-6:
+                        pct_c = f" ({(d_prev / prev_val * 100):+.0f}%)" if prev_val > 0 else ""
+                        delta_str = f"{int(round(d_prev)):+d} vs {prev_cat} ({int(round(prev_val))}){pct_c}"
+                    else:
+                        delta_str = f"{d_prev:+.2f} vs {prev_cat} ({prev_val:.2f})"
+                else:
+                    delta_str = "Titik permulaan siri"
+            else:
+                if f_val >= ts["max_val"] - 1e-9:
+                    delta_str = f"Tertinggi dalam siri ({val_str})"
+                else:
+                    d_top = f_val - ts["max_val"]
+                    top_fmt = f"{ts['max_val']:.1f}%" if is_pct else (f"{int(round(ts['max_val'])):,}" if is_int_like else f"{ts['max_val']:.1f}")
+                    delta_str = f"{d_top:+.1f}{unit_s} vs tertinggi ({ts['max_cat']}: {top_fmt})"
+
+            rk = ts["rank_map"].get(f_val, "-")
+            rank_str = f"#{rk} / {ts['n_valid']}"
+
+            sib_parts = []
+            for nm_p, vl_p in bar_peers:
+                if vl_p > 0 or len(bar_peers) <= 3:
+                    vp_s = f"{vl_p:.1f}%" if ("%" in nm_p or is_pct) else (f"{int(round(vl_p)):,}" if abs(vl_p - round(vl_p)) < 1e-6 else f"{vl_p:.1f}")
+                    sib_parts.append(f"{nm_p}: {vp_s}")
+            if stack_tot is not None:
+                st_tot_s = f"{int(round(stack_tot)):,}" if abs(stack_tot - round(stack_tot)) < 1e-6 else f"{stack_tot:.1f}"
+                sib_parts.append(f"Jumlah Bar: {st_tot_s}")
+            for nm_l, vl_l in line_peers:
+                l_is_pct = ("%" in nm_l) or is_pct
+                vl_s = f"{vl_l:.1f}%" if l_is_pct else (f"{int(round(vl_l)):,}" if abs(vl_l - round(vl_l)) < 1e-6 else f"{vl_l:.2f}")
+                if any(k in nm_l.upper() for k in ["SASARAN", "KUOTA", "ALERT", "ACTION"]):
+                    ref_base = stack_tot if (stack_tot is not None and "KUOTA" in nm_l.upper()) else f_val
+                    if l_is_pct == is_pct:
+                        gap_l = ref_base - vl_l
+                        gap_s = f"{gap_l:+.1f}{'%' if l_is_pct else ''}"
+                        sib_parts.append(f"{nm_l}: {vl_s} [Varians {gap_s}]")
+                    else:
+                        sib_parts.append(f"{nm_l}: {vl_s}")
+                else:
+                    sib_parts.append(f"{nm_l}: {vl_s}")
+            siblings_str = "  |  ".join(sib_parts[:8]) if sib_parts else "-"
+
+            rich_payloads.append({
+                "cat": c_key,
+                "series": ts["t_name"],
+                "desc": desc_extra,
+                "val_str": val_str,
+                "share_str": share_str,
+                "stack_str": stack_str,
+                "vs_mean_str": vs_mean_str,
+                "delta_str": delta_str,
+                "rank_str": rank_str,
+                "siblings_str": siblings_str,
+            })
+
+        old_meta = getattr(tr, "meta", None)
+        meta_dict = dict(old_meta) if isinstance(old_meta, dict) else {}
+        meta_dict["sw_bar_details"] = rich_payloads
+        tr.meta = meta_dict
+
+        if "%{customdata" not in ts["old_ht"]:
+            tr.customdata = [[p["val_str"], p["stack_str"] or p["share_str"], p["delta_str"]] for p in rich_payloads]
+            cat_tok = "%{y}" if ts["is_horiz"] else "%{x}"
+            tr.hovertemplate = (
+                f"<b>{cat_tok}</b> • {ts['t_name']}: <b>%{{customdata[0]}}</b><br>"
+                "<span style='font-size:10px;color:#a7f3d0;'>%{customdata[1]} | %{customdata[2]}</span><extra></extra>"
+            )
+
+    old_lmeta = getattr(fig.layout, "meta", None)
+    lmeta_dict = dict(old_lmeta) if isinstance(old_lmeta, dict) else {}
+    lmeta_dict["sw_hud_id"] = hud_id
+    fig.update_layout(meta=lmeta_dict)
+
+    cur_hm = getattr(fig.layout, "hovermode", None)
+    if cur_hm in (None, "x unified", "y unified", "x", "y"):
+        fig.update_layout(hovermode="closest")
+
+    fig.update_layout(
+        hoverlabel=dict(
+            bgcolor="rgba(4, 47, 46, 0.84)",
+            bordercolor="rgba(45, 212, 191, 0.55)",
+            font=dict(size=10.5, color="#f8fafc", family="sans-serif"),
+            align="left",
+        )
+    )
+    try:
+        fig.update_xaxes(showspikes=True, spikemode="across", spikesnap="cursor", spikethickness=1, spikedash="dot", spikecolor="#0d9488")
+    except Exception:
+        pass
+
+    return fig, True
+
+
+_SW_ORIG_PLOTLY_CHART = getattr(st, "_sw_orig_plotly_chart", st.plotly_chart)
+st._sw_orig_plotly_chart = _SW_ORIG_PLOTLY_CHART
+st.session_state["_sw_chart_seq"] = 0
+
+
+def _sw_enhanced_plotly_chart(fig, *args, **kwargs):
+    seq = int(st.session_state.get("_sw_chart_seq", 0)) + 1
+    st.session_state["_sw_chart_seq"] = seq
+    raw_k = kwargs.get("key") or f"plot_{seq}"
+    hud_id = re.sub(r"[^a-zA-Z0-9_-]", "_", f"swhud_{raw_k}_{seq}")
+    fig_out, use_hud = _sw_enrich_plotly_figure(fig, hud_id)
+    res = _SW_ORIG_PLOTLY_CHART(fig_out, *args, **kwargs)
+    if use_hud:
+        st.markdown(
+            f'<div class="sw-chart-hud-bar" data-sw-hud-id="{hud_id}">'
+            f'<div class="sw-hud-idle">'
+            f'<span>🔍 <b>Inspektor Bar & Graf:</b> Sentuh mana-mana bar/titik pada graf di atas untuk melihat perincian penuh di sini tanpa melindungi graf (klik bar untuk kunci).</span>'
+            f'<button type="button" class="sw-hud-btn sw-toggle-cursor-tag" title="Tukar paparan tag mini pada kursor">💬 Tag Kursor: Mati</button>'
+            f"</div></div>",
+            unsafe_allow_html=True,
+        )
+    return res
+
+
+st.plotly_chart = _sw_enhanced_plotly_chart
+
+components.html(
+    """
+    <script>
+    (function() {
+        const win = window.parent;
+        const doc = win.document;
+
+        function esc(s) {
+            const d = doc.createElement('div');
+            d.textContent = (s === null || s === undefined) ? '' : String(s);
+            return d.innerHTML;
+        }
+
+        if (win.__swHudTimer) {
+            clearInterval(win.__swHudTimer);
+        }
+        if (win.__swShowCursorTag === undefined) {
+            win.__swShowCursorTag = false;
+        }
+
+        function syncCursorTagMode() {
+            doc.querySelectorAll('.js-plotly-plot.sw-hud-bound').forEach(p => {
+                if (win.__swShowCursorTag) {
+                    p.classList.remove('sw-hide-svg-hover');
+                } else {
+                    p.classList.add('sw-hide-svg-hover');
+                }
+            });
+            doc.querySelectorAll('.sw-toggle-cursor-tag').forEach(btn => {
+                btn.textContent = win.__swShowCursorTag ? '💬 Tag Kursor: Mini' : '💬 Tag Kursor: Mati';
+            });
+        }
+
+        function buildHudHtml(d, isPinned) {
+            const pinBadge = isPinned
+                ? '<span style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:999px;padding:1px 8px;font-size:0.71rem;font-weight:800;">📌 DIKUNCI (Klik bar / butang untuk lepas)</span>'
+                : '<span style="color:#0f766e;font-size:0.71rem;font-weight:700;">🟢 Fokus Langsung (Klik bar untuk kunci)</span>';
+            const unpinBtn = isPinned
+                ? '<button type="button" class="sw-hud-btn sw-unpin-btn">✖ Lepas Kunci</button> '
+                : '';
+            const tagLbl = win.__swShowCursorTag ? '💬 Tag Kursor: Mini' : '💬 Tag Kursor: Mati';
+            const descPart = d.desc ? (' <span style="color:#475569;font-weight:600;">— ' + esc(d.desc) + '</span>') : '';
+            const stackChip = d.stack_str
+                ? ('<span class="sw-hud-chip">🧩 Pecahan Bar: <b>' + esc(d.stack_str) + '</b></span>')
+                : '';
+
+            return (
+                '<div class="sw-hud-top-row">' +
+                    '<div><span style="background:#065f46;color:#fff;border-radius:6px;padding:2px 8px;font-weight:800;font-size:0.77rem;">' + esc(d.cat) + '</span> ' +
+                    '<b style="color:#042f2e;font-size:0.82rem;margin-left:4px;">' + esc(d.series) + ':</b> ' +
+                    '<span style="color:#dc2626;font-weight:900;font-size:0.86rem;margin-left:3px;">' + esc(d.val_str) + '</span>' + descPart + '</div>' +
+                    '<div>' + pinBadge + ' ' + unpinBtn + '<button type="button" class="sw-hud-btn sw-toggle-cursor-tag">' + tagLbl + '</button></div>' +
+                '</div>' +
+                '<div class="sw-hud-metrics-grid">' +
+                    stackChip +
+                    '<span class="sw-hud-chip">📊 Agihan Siri: <b>' + esc(d.share_str) + '</b></span>' +
+                    '<span class="sw-hud-chip">⚖️ Vs Purata: <b>' + esc(d.vs_mean_str) + '</b></span>' +
+                    '<span class="sw-hud-chip">🔄 Perubahan / Puncak: <b>' + esc(d.delta_str) + '</b></span>' +
+                    '<span class="sw-hud-chip">🏆 Kedudukan: <b>' + esc(d.rank_str) + '</b></span>' +
+                '</div>' +
+                '<div class="sw-hud-siblings">🎯 <b>Semua Metrik & Penanda Aras pada [' + esc(d.cat) + ']:</b> ' + esc(d.siblings_str) + '</div>'
+            );
+        }
+
+        function extractPointDetail(pt) {
+            const tr = pt.data || {};
+            const idx = (typeof pt.pointIndex === 'number') ? pt.pointIndex : pt.pointNumber;
+            if (tr.meta && Array.isArray(tr.meta.sw_bar_details) && tr.meta.sw_bar_details[idx]) {
+                return tr.meta.sw_bar_details[idx];
+            }
+            if (tr.type === 'heatmap') {
+                return {
+                    cat: String(pt.x || '-') + ' × ' + String(pt.y || '-'),
+                    series: tr.name || 'Matriks Haba',
+                    desc: '',
+                    val_str: String(pt.z !== undefined ? pt.z : '-') + ' kes',
+                    stack_str: '',
+                    share_str: 'Lajur: ' + String(pt.x || '-'),
+                    vs_mean_str: 'Baris: ' + String(pt.y || '-'),
+                    delta_str: 'Sel matriks aktif',
+                    rank_str: '-',
+                    siblings_str: 'Klik atau rujuk jadual di bawah untuk senarai kes pada sel ini.'
+                };
+            }
+            if (tr.type === 'pie') {
+                return {
+                    cat: String(pt.label || '-'),
+                    series: tr.name || 'Pecahan Kategori',
+                    desc: '',
+                    val_str: String(pt.value !== undefined ? pt.value : '-'),
+                    stack_str: pt.percent ? ('Peratus: ' + (pt.percent * 100).toFixed(1) + '%') : '',
+                    share_str: '-',
+                    vs_mean_str: '-',
+                    delta_str: '-',
+                    rank_str: '-',
+                    siblings_str: String(pt.label || '-') + ': ' + String(pt.value || '-')
+                };
+            }
+            return {
+                cat: String(pt.x !== undefined ? pt.x : (pt.y || '-')),
+                series: tr.name || 'Data Graf',
+                desc: '',
+                val_str: String(pt.y !== undefined ? pt.y : (pt.x || '-')),
+                stack_str: '',
+                share_str: '-',
+                vs_mean_str: '-',
+                delta_str: '-',
+                rank_str: '-',
+                siblings_str: (tr.name || 'Nilai') + ': ' + String(pt.y !== undefined ? pt.y : '')
+            };
+        }
+
+        function wireHudButtons(hudEl, plotEl) {
+            const tg = hudEl.querySelector('.sw-toggle-cursor-tag');
+            if (tg && !tg.dataset.swWired) {
+                tg.dataset.swWired = '1';
+                tg.addEventListener('click', function(ev) {
+                    ev.stopPropagation();
+                    win.__swShowCursorTag = !win.__swShowCursorTag;
+                    syncCursorTagMode();
+                });
+            }
+            const up = hudEl.querySelector('.sw-unpin-btn');
+            if (up && !up.dataset.swWired) {
+                up.dataset.swWired = '1';
+                up.addEventListener('click', function(ev) {
+                    ev.stopPropagation();
+                    hudEl.dataset.swPinned = '0';
+                    hudEl.classList.remove('sw-hud-pinned');
+                    if (hudEl._lastDetail) {
+                        hudEl.innerHTML = buildHudHtml(hudEl._lastDetail, false);
+                        wireHudButtons(hudEl, plotEl);
+                    }
+                });
+            }
+        }
+
+        function bindCharts() {
+            doc.querySelectorAll('[data-testid="stPlotlyChart"]').forEach(box => {
+                if (box.dataset.swChartSafe !== '1') {
+                    box.dataset.swChartSafe = '1';
+                    box.addEventListener('mouseenter', () => doc.body.classList.add('sw-cursor-on-chart'));
+                    box.addEventListener('mouseleave', () => doc.body.classList.remove('sw-cursor-on-chart'));
+                }
+            });
+
+            doc.querySelectorAll('.js-plotly-plot').forEach(plotEl => {
+                if (plotEl.dataset.swHudBound === '1') return;
+                if (typeof plotEl.on !== 'function' || !plotEl.layout) return;
+
+                const hudId = plotEl.layout.meta && plotEl.layout.meta.sw_hud_id;
+                if (!hudId) return;
+                const hudEl = doc.querySelector('.sw-chart-hud-bar[data-sw-hud-id="' + hudId + '"]');
+                if (!hudEl) return;
+
+                plotEl.dataset.swHudBound = '1';
+                plotEl.classList.add('sw-hud-bound');
+                if (!win.__swShowCursorTag) {
+                    plotEl.classList.add('sw-hide-svg-hover');
+                }
+                wireHudButtons(hudEl, plotEl);
+
+                plotEl.on('plotly_hover', function(evData) {
+                    if (!evData || !evData.points || !evData.points.length) return;
+                    if (hudEl.dataset.swPinned === '1') return;
+                    const d = extractPointDetail(evData.points[0]);
+                    hudEl._lastDetail = d;
+                    hudEl.innerHTML = buildHudHtml(d, false);
+                    wireHudButtons(hudEl, plotEl);
+                });
+
+                plotEl.on('plotly_click', function(evData) {
+                    if (!evData || !evData.points || !evData.points.length) return;
+                    const d = extractPointDetail(evData.points[0]);
+                    const wasPinned = hudEl.dataset.swPinned === '1' && hudEl._pinnedKey === (d.cat + '|' + d.series);
+                    if (wasPinned) {
+                        hudEl.dataset.swPinned = '0';
+                        hudEl._pinnedKey = '';
+                        hudEl.classList.remove('sw-hud-pinned');
+                        hudEl.innerHTML = buildHudHtml(d, false);
+                    } else {
+                        hudEl.dataset.swPinned = '1';
+                        hudEl._pinnedKey = d.cat + '|' + d.series;
+                        hudEl._lastDetail = d;
+                        hudEl.classList.add('sw-hud-pinned');
+                        hudEl.innerHTML = buildHudHtml(d, true);
+                    }
+                    wireHudButtons(hudEl, plotEl);
+                });
+            });
+        }
+
+        bindCharts();
+        win.__swHudTimer = setInterval(bindCharts, 350);
+    })();
+    </script>
+    """,
+    height=0,
 )
 VIEW_DAILY = "📋 Status Harian, Pipeline & Peta GPS"
 VIEW_LOCALITY = "📍 Analisis Lokaliti, Institusi & Trend"
