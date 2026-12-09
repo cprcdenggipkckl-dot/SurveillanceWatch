@@ -8094,6 +8094,153 @@ def _sw_enhanced_plotly_chart(fig, *args, **kwargs):
 
 st.plotly_chart = _sw_enhanced_plotly_chart
 
+@st.cache_data(show_spinner=False)
+def _sw_classify_bytes_cached(raw_b, nm):
+    """Mengenal pasti kategori setiap fail dalam kotak muat naik 4-fail dengan pantas (bercache)."""
+    nm_up = str(nm or "").strip().upper()
+    if nm_up.endswith(".CSV"):
+        return "enotis"
+
+    try:
+        xls = pd.ExcelFile(io.BytesIO(raw_b))
+        sh_up = [str(s).strip().upper() for s in xls.sheet_names]
+    except Exception:
+        return "enotis"
+
+    if any("KUALA LUMPUR" in s for s in sh_up) or ("ILI" in nm_up and "AGE" in nm_up):
+        return "clin_sentinel"
+    if any("LINELIST" in s and "AKTA" not in s for s in sh_up) and (
+        any("SENTINEL" in s for s in sh_up) or "SENTINEL" in nm_up
+    ):
+        return "lab_sentinel"
+    if any(s in sh_up for s in ["LAPORAN WABAK", "DB-NOTIFIKASI", "POA CDC", "FWBD", "ZOONOSIS", "VPD"]):
+        return "local_cdc"
+    return "enotis"
+
+
+def _sw_render_4file_checklist_html(uploaded_list):
+    """Menjana jalur status visual 4-Fail di bawah kotak Drag & Drop lengkap dengan gelembung audit hover."""
+    detected = {"enotis": [], "local_cdc": [], "lab_sentinel": [], "clin_sentinel": []}
+    for uf in (uploaded_list or []):
+        try:
+            f_nm = str(getattr(uf, "name", "") or "").strip()
+            cat_k = _sw_classify_bytes_cached(uf.getvalue(), f_nm)
+            detected[cat_k].append(f_nm)
+        except Exception:
+            pass
+
+    slots = [
+        (
+            "enotis",
+            "1️⃣ ENOTIS (e-Notifikasi)",
+            ".xls / .xlsx / .csv",
+            "Pangkalan data notifikasi berkanun KKM (kes harian, SLA pendaftaran ≤72j, kelewatan klinik Akta 342 & saringan FOMEMA).",
+            "Digunakan sebagai pengangka & penyebut utama Kad KPI Atas, Peta GPS Daerah, Keluk Epidemik, dan Audit Klinik Lewat >24 Jam.",
+        ),
+        (
+            "local_cdc",
+            "2️⃣ Data Local CDC & Survelan",
+            ".xlsx (Buku Kerja PKC)",
+            "Buku kerja operasi dalaman PKC merangkumi helaian LAPORAN WABAK, SURVELAN, FWBD, ZOONOSIS, VPD & Penguatkuasaan Akta 342.",
+            "Memacu Radar Risiko Wabak, Jadual PNG WhatsApp, Laporan Akhir Wabak ≤30 Hari dari Tarikh Tamat (POA 2.2), serta Wabak Respiratori ≤2×IP.",
+        ),
+        (
+            "lab_sentinel",
+            "3️⃣ Reten Sentinel Virologi KKC",
+            ".xlsx (Linelist SIMKA)",
+            "Linelisting persampelan swab respiratori KK Cheras dan keputusan makmal SIMKA (Influenza A, Influenza B, COVID-19, RSV & Pending).",
+            "Memacu pemantauan Kuota Wajib 15 Sampel/Minggu (POA 3.1), kadar positif 'Out of 15', senarai tugasan IK Trace SIMKA, dan padanan No. KP e-Notis.",
+        ),
+        (
+            "clin_sentinel",
+            "4️⃣ Reten Sentinel ILI & AGE",
+            ".xlsx (5 KK JKWPKL&P)",
+            "Reten sindromik klinikal harian/mingguan OPD, kadar konsultasi ILI (<18 & >18 tahun), serta kes AGE bagi 5 KK Sentinel KL & Putrajaya (2025–2026).",
+            "Memacu analisis arah tren Purata Bergerak 5-Minggu (5-WMA) ILI & AGE, paras Alert/Action sejarah 2025 (+1SD/+2SD), dan penanda aras 5 daerah.",
+        ),
+    ]
+
+    n_ready = sum(1 for k, *_ in slots if detected[k])
+    cards = []
+    for k_slot, title_s, ext_s, rel_s, calc_s in slots:
+        files_here = detected[k_slot]
+        is_ok = len(files_here) > 0
+        bg_c = "rgba(236, 253, 245, 0.95)" if is_ok else "rgba(255, 255, 255, 0.88)"
+        bd_c = "#059669" if is_ok else "rgba(148, 163, 184, 0.45)"
+        st_pill = (
+            f'<span style="background:#dcfce7;color:#166534;border:1px solid #86efac;border-radius:999px;padding:1px 8px;font-size:0.68rem;font-weight:800;">✅ AKTIF ({len(files_here)})</span>'
+            if is_ok
+            else '<span style="background:#f1f5f9;color:#64748b;border:1px solid #cbd5e1;border-radius:999px;padding:1px 8px;font-size:0.68rem;font-weight:700;">⏳ MENUNGGU</span>'
+        )
+        fn_disp = html.escape(", ".join(files_here)) if is_ok else f"Seret masuk fail {html.escape(ext_s)}"
+        fn_col = "#065f46" if is_ok else "#64748b"
+
+        bubble = (
+            '<div class="ai-tooltip-bubble">'
+            f'<div class="tooltip-title">{html.escape(title_s)} ({html.escape(ext_s)})</div>'
+            f'<div class="tooltip-section"><b>🎯 Kandungan & Kepentingan Fail:</b><br>{html.escape(rel_s)}</div>'
+            f'<div class="tooltip-section"><b>🧮 Modul & Pengiraan Berkaitan:</b><div class="tooltip-formula">{html.escape(calc_s)}</div></div>'
+            f'<div class="tooltip-current"><b>📊 Status Muat Naik Semasa:</b><br>'
+            + (
+                f"Dikesan & disambungkan: <b>{html.escape(', '.join(files_here))}</b>"
+                if is_ok
+                else "Belum dimuat naik dalam sesi ini (seret masuk ke kotak di atas untuk aktifkan)."
+            )
+            + "</div></div>"
+        )
+
+        cards.append(
+            f'<div class="ai-hover-card" style="background:{bg_c} !important;border:1.5px solid {bd_c} !important;border-radius:12px !important;padding:8px 11px !important;">'
+            f'<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:3px;">'
+            f'<span style="font-weight:800;font-size:0.77rem;color:#042f2e;">{html.escape(title_s)}</span>'
+            f"{st_pill}"
+            f"</div>"
+            f'<div style="font-size:0.72rem;color:{fn_col};font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{fn_disp}</div>'
+            f"{bubble}"
+            f"</div>"
+        )
+
+    return (
+        f'<div style="margin:4px 0 12px 0;">'
+        f'<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;padding:0 2px;">'
+        f'<span style="font-size:0.75rem;font-weight:800;color:#065f46;">🗂️ Senarai Semak Integrasi 4-Fail SurveillanceWatch (Arah kursor pada setiap slot untuk perincian modul)</span>'
+        f'<span style="font-size:0.74rem;font-weight:800;color:#0f766e;">Status: {n_ready}/4 Kategori Fail Aktif</span>'
+        f"</div>"
+        f'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:8px;">{"".join(cards)}</div>'
+        f"</div>"
+    )
+
+
+_SW_ORIG_FILE_UPLOADER = getattr(st, "_sw_orig_file_uploader", st.file_uploader)
+st._sw_orig_file_uploader = _SW_ORIG_FILE_UPLOADER
+
+
+def _sw_enhanced_file_uploader(label, *args, **kwargs):
+    lbl_str = str(label or "")
+    is_main_box = ("ENOTIS" in lbl_str.upper()) and bool(kwargs.get("accept_multiple_files", False))
+    if is_main_box:
+        label = (
+            "📂 Seret & Lepas (Drag & Drop) Kesemua 4 Fail Sekali Gus: "
+            "(1) ENOTIS (.xls/.xlsx/.csv) • "
+            "(2) Data Local CDC & Survelan (.xlsx) • "
+            "(3) Reten Sentinel Virologi KKC (.xlsx) • "
+            "(4) Reten Sentinel ILI & AGE JKWPKL&P (.xlsx)"
+        )
+        t_list = list(kwargs.get("type") or ["xls", "xlsx", "csv"])
+        for ext_req in ["xls", "xlsx", "csv"]:
+            if ext_req not in [str(x).lower() for x in t_list]:
+                t_list.append(ext_req)
+        kwargs["type"] = t_list
+
+    uploaded_res = _SW_ORIG_FILE_UPLOADER(label, *args, **kwargs)
+
+    if is_main_box:
+        st.markdown(_sw_render_4file_checklist_html(uploaded_res), unsafe_allow_html=True)
+    return uploaded_res
+
+
+st.file_uploader = _sw_enhanced_file_uploader
+
 components.html(
     """
     <script>
